@@ -124,7 +124,7 @@ export function PercentageSplitEditor({
                 value={percentages[p.id] ?? ''}
                 onChange={e => onChange({ ...percentages, [p.id]: e.target.value })}
                 placeholder="0"
-                className="input font-mono pr-7"
+                className="input font-mono percent-input"
                 aria-label={messages.receipt.percentForAria(p.name)}
                 aria-invalid={error ? 'true' : undefined}
               />

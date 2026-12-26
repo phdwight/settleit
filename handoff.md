@@ -75,7 +75,7 @@ src/
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (settleit-v4: shell + bundle precache, SKIP_WAITING updates)
+  sw.js             Service worker (settleit-v5: shell + bundle precache, SKIP_WAITING updates)
   manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
   icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
@@ -131,7 +131,7 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v4`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v5`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
 - [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
 - [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 

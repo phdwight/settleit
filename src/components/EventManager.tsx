@@ -18,7 +18,7 @@ export function EventManager() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-6 max-w-lg">
+    <div className="w-full mx-auto px-4 py-6 max-w-lg">
       <h2 className="page-title mb-4">Your Events</h2>
 
       {events.length === 0 ? (
@@ -38,7 +38,7 @@ export function EventManager() {
               </button>
               <button
                 onClick={() => setPendingDeletion(event.id)}
-                className="icon-btn text-red-500 hover:text-red-700 flex-shrink-0"
+                className="icon-btn icon-btn-danger flex-shrink-0"
                 aria-label={`Delete event: ${event.name}`}
               >
                 <TrashIcon className="w-4 h-4" />

@@ -5,7 +5,7 @@ import { ThemeToggle } from './ThemeToggle';
 export function Header() {
   return (
     <header className="app-header" role="banner">
-      <div className="container mx-auto px-3 flex items-center justify-between h-full gap-2">
+      <div className="w-full max-w-[1200px] mx-auto px-3 flex items-center justify-between h-full gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="logo-icon flex-shrink-0" aria-hidden="true">
             <span>≋</span>

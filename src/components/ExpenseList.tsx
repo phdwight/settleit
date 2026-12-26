@@ -58,11 +58,11 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <span className="amount-display">{expense.amount.toFixed(2)}</span>
-                <button onClick={() => onEdit?.(expense)} className="icon-btn text-[var(--muted)] hover:text-[var(--primary)]"
+                <button onClick={() => onEdit?.(expense)} className="icon-btn text-[var(--text-secondary)] hover:text-[var(--text)]"
                   aria-label={`Edit expense: ${expense.description}`}>
                   <PencilIcon className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => setPendingRemoval(expense.id)} className="icon-btn text-red-500 hover:text-red-700"
+                <button onClick={() => setPendingRemoval(expense.id)} className="icon-btn icon-btn-danger"
                   aria-label={`Remove expense: ${expense.description}`}>
                   <TrashIcon className="w-3.5 h-3.5" />
                 </button>

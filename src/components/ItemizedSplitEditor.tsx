@@ -178,14 +178,14 @@ export function ItemizedSplitEditor({
                   key={item.id}
                   className={`receipt-item-card ${isUnassigned ? 'unassigned' : ''}`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="receipt-item-row">
                     <input
                       type="text"
                       value={item.name}
                       onChange={e => handleUpdateItem(item.id, { name: e.target.value })}
                       placeholder={messages.receipt.itemNamePlaceholder}
                       aria-label={messages.receipt.itemNameLabel(idx + 1)}
-                      className="input flex-1 text-sm"
+                      className="input"
                       maxLength={80}
                     />
                     <input
@@ -197,12 +197,12 @@ export function ItemizedSplitEditor({
                       onBlur={() => handlePriceBlur(item.id)}
                       placeholder={messages.receipt.itemPricePlaceholder}
                       aria-label={messages.receipt.itemPriceLabel(idx + 1)}
-                      className="input w-24 font-mono text-sm text-right"
+                      className="input font-mono receipt-item-price"
                     />
                     <button
                       type="button"
                       onClick={() => handleRemoveItem(item.id)}
-                      className="icon-btn text-[var(--danger)]"
+                      className="icon-btn icon-btn-danger"
                       aria-label={messages.receipt.removeItemAria(item.name)}
                     >
                       <TrashIcon className="w-4 h-4" />
