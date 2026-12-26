@@ -20,6 +20,7 @@
   --success: #10b981;
   --success-text: #047857;
   --danger: #ef4444;
+  --danger-hover-bg: rgba(239, 68, 68, 0.08);
   --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
   --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.06);
   --radius: 0.75rem;
@@ -40,6 +41,7 @@
   --success: #34d399;
   --success-text: #34d399;
   --danger: #f87171;
+  --danger-hover-bg: rgba(248, 113, 113, 0.14);
   --shadow: 0 1px 3px rgba(0,0,0,0.4), 0 1px 2px rgba(0,0,0,0.3);
   --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.5), 0 2px 4px -2px rgba(0,0,0,0.4);
 }
@@ -59,6 +61,7 @@
   --success: #00ff88;
   --success-text: #00ff88;
   --danger: #ff4444;
+  --danger-hover-bg: rgba(255, 68, 68, 0.2);
   --shadow: 0 0 0 2px var(--border);
   --shadow-md: 0 0 0 2px var(--border);
   --radius: 0.5rem;
@@ -89,11 +92,6 @@ body {
   width: 100%;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
-
-/* =========================================
-   Layout helpers
-   ========================================= */
-.container { max-width: 1200px; }
 
 /* =========================================
    App Header
@@ -252,30 +250,42 @@ body {
   color: var(--text-secondary);
 }
 
-.input {
-  width: 100%;
-  min-width: 0;
-  padding: 0.625rem 0.875rem;
-  background-color: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 0.25rem);
-  color: var(--text);
-  font-size: 0.9375rem;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  outline: none;
-}
+@layer components {
+  .input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.625rem 0.875rem;
+    background-color: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 0.25rem);
+    color: var(--text);
+    font-size: 1rem;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    outline: none;
+  }
 
-.input:focus {
-  border-color: var(--primary);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent);
-  background-color: var(--surface);
+  .input:focus {
+    border-color: var(--primary);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent);
+    background-color: var(--surface);
+  }
+
+  .input::placeholder { color: var(--muted); }
+
+  select.input {
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m19 9-7 7-7-7'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+    padding-right: 2.5rem;
+  }
 }
 
 .form-group:focus-within > .label {
   color: var(--primary);
 }
-
-.input::placeholder { color: var(--muted); }
 
 .amount-prefix {
   position: absolute;
@@ -285,16 +295,6 @@ body {
   color: var(--muted);
   font-family: 'JetBrains Mono', monospace;
   pointer-events: none;
-}
-
-select.input {
-  cursor: pointer;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m19 9-7 7-7-7'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.75rem center;
-  background-size: 1rem;
-  padding-right: 2.5rem;
 }
 
 /* =========================================
@@ -347,22 +347,32 @@ select.input {
 
 .btn-danger:hover { background-color: #b91c1c; border-color: #b91c1c; }
 
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.375rem;
-  border-radius: 0.375rem;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-  color: inherit;
+@layer components {
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.375rem;
+    border-radius: 0.375rem;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+    color: inherit;
+  }
+
+  .icon-btn:hover:not(:disabled) { background-color: var(--surface-elevated); }
+
+  .icon-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 }
 
-.icon-btn:hover { background-color: var(--surface-elevated); }
+.icon-btn-danger {
+  color: var(--danger);
+}
 
-.icon-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.icon-btn-danger:hover:not(:disabled) {
+  background-color: var(--danger-hover-bg);
+}
 
 /* =========================================
    Participant chips
@@ -638,6 +648,7 @@ select.input {
   right: -0.25rem;
   width: 1.25rem;
   height: 1.25rem;
+  padding: 0;
   font-size: 0.625rem;
   background: var(--danger);
   color: white;
@@ -645,6 +656,10 @@ select.input {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.receipt-remove:hover {
+  background: color-mix(in srgb, var(--danger) 75%, black);
 }
 
 .receipt-thumb {
@@ -1066,6 +1081,10 @@ select.input {
   pointer-events: none;
 }
 
+.percent-input {
+  padding-right: 1.75rem;
+}
+
 .scanner-panel {
   padding: 0.875rem;
   background-color: var(--surface-elevated);
@@ -1178,6 +1197,32 @@ select.input {
 
 .receipt-item-card.unassigned {
   border-color: var(--danger);
+}
+
+.receipt-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.receipt-item-price {
+  padding-inline: 0.5rem;
+  text-align: end;
+}
+
+.percent-input,
+.receipt-item-price {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.percent-input::-webkit-outer-spin-button,
+.percent-input::-webkit-inner-spin-button,
+.receipt-item-price::-webkit-outer-spin-button,
+.receipt-item-price::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .reconciliation-box {

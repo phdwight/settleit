@@ -61,7 +61,7 @@ export default function Home() {
 
   return (
     <>
-      <div className="container mx-auto px-4 py-6 max-w-2xl page">
+      <div className="w-full mx-auto px-4 py-6 max-w-2xl page">
         <div className="page-heading">
           <h1 className="page-title">{activeEvent.name}</h1>
         </div>

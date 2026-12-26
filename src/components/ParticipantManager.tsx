@@ -84,7 +84,7 @@ export function ParticipantManager() {
                 <span className="flex-1 font-medium">{p.name}</span>
                 <button
                   onClick={() => setPendingRemoval(p.id)}
-                  className="icon-btn text-red-500 hover:text-red-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-red-500"
+                  className="icon-btn icon-btn-danger disabled:opacity-40 disabled:cursor-not-allowed"
                   aria-label={
                     blockReason ? BLOCK_MESSAGES[blockReason].hint : `Remove ${p.name}`
                   }
