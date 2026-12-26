@@ -5,7 +5,22 @@ import { useApp } from '@/contexts/AppContext';
 import { UserPlusIcon, XMarkIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { messages } from '@/lib/messages';
-import { hasPaidAnyExpense } from '@/lib/participantGuards';
+import { getParticipantBlockReason } from '@/lib/participantGuards';
+
+const BLOCK_MESSAGES = {
+  payer: {
+    hint: messages.participants.removeBlockedHint,
+    tooltip: messages.participants.removeBlockedTooltip,
+  },
+  exclusiveItem: {
+    hint: messages.participants.removeBlockedExclusiveItemHint,
+    tooltip: messages.participants.removeBlockedExclusiveItemTooltip,
+  },
+  solePercentage: {
+    hint: messages.participants.removeBlockedSolePercentageHint,
+    tooltip: messages.participants.removeBlockedSolePercentageTooltip,
+  },
+} as const;
 
 export function ParticipantManager() {
   const { participants, expenses, addParticipant, removeParticipant } = useApp();
@@ -21,9 +36,6 @@ export function ParticipantManager() {
 
   const pendingParticipant = participants.find(p => p.id === pendingRemoval) ?? null;
 
-  // Since payers can't be removed, "impact" reduces to: how many expenses
-  // include them in the split? Equal-split expenses will have remaining
-  // shares recomputed; manual splits will simply drop their entry.
   const affectedExpenses = pendingParticipant
     ? expenses.filter(ex => ex.splits.some(s => s.userId === pendingParticipant.id)).length
     : 0;
@@ -60,7 +72,12 @@ export function ParticipantManager() {
       ) : (
         <ul className="space-y-2" role="list">
           {participants.map(p => {
-            const blocked = hasPaidAnyExpense(p.id, expenses);
+            const blockReason = getParticipantBlockReason(
+              p.id,
+              expenses,
+              participants.map(member => member.id)
+            );
+            const blocked = blockReason !== null;
             return (
               <li key={p.id} className="participant-chip">
                 <span className="participant-avatar">{p.name.charAt(0).toUpperCase()}</span>
@@ -69,11 +86,9 @@ export function ParticipantManager() {
                   onClick={() => setPendingRemoval(p.id)}
                   className="icon-btn text-red-500 hover:text-red-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-red-500"
                   aria-label={
-                    blocked
-                      ? messages.participants.removeBlockedHint
-                      : `Remove ${p.name}`
+                    blockReason ? BLOCK_MESSAGES[blockReason].hint : `Remove ${p.name}`
                   }
-                  title={blocked ? messages.participants.removeBlockedTooltip : undefined}
+                  title={blockReason ? BLOCK_MESSAGES[blockReason].tooltip : undefined}
                   disabled={blocked}
                 >
                   <XMarkIcon className="w-4 h-4" />

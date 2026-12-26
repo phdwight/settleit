@@ -76,5 +76,52 @@ describe('EventExportService', () => {
       const file = makeFile('not json');
       await expect(service.import(file)).rejects.toThrow();
     });
+
+    it('sanitizes malformed receiptBreakdown fields on import', async () => {
+      const data = JSON.stringify({
+        version: 1,
+        event: {
+          ...mockEvent,
+          expenses: [
+            {
+              id: 'e1',
+              description: 'Corrupt tax',
+              amount: 10,
+              paidBy: [{ userId: 'u1', amount: 10 }],
+              splitType: 'itemized',
+              splits: [{ userId: 'u1', amount: 10 }],
+              receiptBreakdown: {
+                items: [
+                  { id: 'i1', name: 'Tea', amount: 10, assignedTo: ['u1', 42] },
+                  { id: 'i2', name: 'Bad', amount: 'oops', assignedTo: [] },
+                ],
+                tax: 'not-a-number',
+                taxSplitMode: 'weird',
+                receiptTotal: 10,
+              },
+              createdAt: 1000,
+            },
+            {
+              id: 'e2',
+              description: 'Corrupt breakdown',
+              amount: 5,
+              paidBy: [{ userId: 'u1', amount: 5 }],
+              splitType: 'equal',
+              splits: [{ userId: 'u1', amount: 5 }],
+              receiptBreakdown: { items: 'nope' },
+              createdAt: 1000,
+            },
+          ],
+        },
+      });
+      const result = await service.import(makeFile(data));
+      expect(result.expenses[0].receiptBreakdown).toEqual({
+        items: [{ id: 'i1', name: 'Tea', amount: 10, assignedTo: ['u1'] }],
+        tax: 0,
+        taxSplitMode: 'proportional',
+        receiptTotal: 10,
+      });
+      expect(result.expenses[1].receiptBreakdown).toBeUndefined();
+    });
   });
 });

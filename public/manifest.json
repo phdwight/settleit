@@ -1,26 +1,42 @@
 {
+  "id": "./",
   "name": "Settle.It – Split Bills, Not Friendships",
   "short_name": "Settle.It",
-  "description": "A fast, offline-first PWA to split bills and track shared expenses among friends.",
-  "start_url": ".",
+  "description": "A fast, offline-first PWA to split bills, scan receipts, and track shared expenses among friends.",
+  "start_url": "./",
+  "scope": "./",
+  "lang": "en",
+  "dir": "ltr",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#f8fafc",
-  "theme_color": "#6366f1",
+  "theme_color": "#c0392b",
   "orientation": "portrait-primary",
   "icons": [
     {
       "src": "./icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "maskable any"
+      "purpose": "any"
     },
     {
       "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "maskable any"
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "categories": ["finance", "utilities"],
-  "screenshots": []
+  "categories": ["finance", "utilities"]
 }

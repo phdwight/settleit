@@ -1,0 +1,758 @@
+import '@testing-library/jest-dom';
+import React from 'react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AppProvider } from '@/contexts/AppContext';
+import { ExpenseForm } from '@/components/ExpenseForm';
+import { ExpenseList } from '@/components/ExpenseList';
+import { SCANNER_STORAGE_KEY, saveScannerConfig } from '@/lib/scannerSettings';
+import { ReceiptScanError } from '@/lib/ReceiptScannerService';
+import { roundCents } from '@/lib/money';
+import type { AppState } from '@/lib/types';
+
+const SEEDED_STATE: AppState = {
+  events: [
+    {
+      id: 'evt-1',
+      name: 'Dinner Night',
+      createdAt: 1000,
+      participants: [
+        { id: 'u1', name: 'Alice' },
+        { id: 'u2', name: 'Bob' },
+        { id: 'u3', name: 'Carol' },
+      ],
+      expenses: [],
+      payments: [],
+    },
+  ],
+  activeEventId: 'evt-1',
+};
+
+function renderWithApp() {
+  localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+  const onSubmitted = jest.fn();
+  const utils = render(
+    <AppProvider>
+      <ExpenseForm onSubmitted={onSubmitted} />
+      <ExpenseList />
+    </AppProvider>
+  );
+  return { ...utils, onSubmitted };
+}
+
+function getStoredExpenses() {
+  const raw = localStorage.getItem('settleit_state');
+  const parsed = raw ? (JSON.parse(raw) as AppState) : null;
+  return parsed?.events[0]?.expenses ?? [];
+}
+
+function mockImageProcessing() {
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+  const originalImage = global.Image;
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
+
+  URL.createObjectURL = jest.fn(() => 'blob:receipt');
+  URL.revokeObjectURL = jest.fn();
+
+  class MockImage {
+    width = 1200;
+    height = 1600;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    set src(_value: string) {
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  global.Image = MockImage as unknown as typeof Image;
+
+  HTMLCanvasElement.prototype.getContext = jest.fn(() => ({
+    drawImage: jest.fn(),
+  })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.toDataURL = jest.fn(
+    () => 'data:image/jpeg;base64,aGVsbG8='
+  );
+
+  return () => {
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+    global.Image = originalImage;
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    HTMLCanvasElement.prototype.toDataURL = originalToDataURL;
+  };
+}
+
+describe('ExpenseForm', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  it('renders all four split mode tabs', () => {
+    renderWithApp();
+    expect(screen.getByRole('button', { name: 'Equal' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'By item' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Amount' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Percent' })).toBeInTheDocument();
+  });
+
+  it('validates and submits a percentage split summing exactly to total', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), 'Hotel');
+    await user.type(screen.getByLabelText('Total Amount'), '100');
+    await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]); // Paid By Alice
+    await user.click(screen.getByRole('button', { name: 'Percent' }));
+
+    await user.type(screen.getByLabelText('Percentage for Alice'), '50');
+    await user.type(screen.getByLabelText('Percentage for Bob'), '30');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Percentages total 80.00% and must equal 100%.'
+    );
+    expect(onSubmitted).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Percentage for Carol'), '20');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    const expenses = getStoredExpenses();
+    expect(expenses).toHaveLength(1);
+    expect(expenses[0].splitType).toBe('percentage');
+    expect(expenses[0].splits).toEqual([
+      { userId: 'u1', amount: 50 },
+      { userId: 'u2', amount: 30 },
+      { userId: 'u3', amount: 20 },
+    ]);
+    expect(screen.getByText(/Percentage/)).toBeInTheDocument();
+  });
+
+  it('validates unbalanced and unassigned itemized receipts, reconciles tax, and toggles tax mode', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), 'Bistro');
+    await user.type(screen.getByLabelText('Total Amount'), '44');
+    await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]); // Paid By Alice
+    await user.click(screen.getByRole('button', { name: 'By item' }));
+
+    await user.click(screen.getByRole('button', { name: 'Add item' }));
+    await user.type(screen.getByLabelText('Item 1 name'), 'Steak');
+    await user.type(screen.getByLabelText('Item 1 price'), '30');
+
+    await user.click(screen.getByRole('button', { name: 'Add item' }));
+    await user.type(screen.getByLabelText('Item 2 name'), 'Salad');
+    await user.type(screen.getByLabelText('Item 2 price'), '10');
+
+    // Unbalanced first (40 vs 44)
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Items + tax (40.00) must equal the expense total (44.00).'
+    );
+
+    // One-tap reconcile adds 4.00 to tax
+    await user.click(screen.getByRole('button', { name: 'Add 4.00 to tax' }));
+
+    // Still unassigned
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('2 unassigned items');
+
+    const itemCards = screen.getAllByRole('listitem');
+    await user.click(within(itemCards[0]).getByRole('button', { name: 'Alice' }));
+    await user.click(within(itemCards[1]).getByRole('button', { name: 'Bob' }));
+
+    // Default tax mode is Proportional: Alice 33, Bob 11
+    expect(screen.getByText(/Split total: 44.00 \/ 44.00 ✓/)).toBeInTheDocument();
+
+    // Switch tax mode to Equal: Alice 32, Bob 12
+    await user.click(screen.getByRole('radio', { name: 'Equal' }));
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    const expenses = getStoredExpenses();
+    expect(expenses).toHaveLength(1);
+    expect(expenses[0].splitType).toBe('itemized');
+    expect(expenses[0].splits).toEqual([
+      { userId: 'u1', amount: 32 },
+      { userId: 'u2', amount: 12 },
+    ]);
+    expect(roundCents(expenses[0].splits.reduce((s, sp) => s + sp.amount, 0))).toBe(44);
+    expect(screen.getByText(/2 items · Tax & fees: 4.00/)).toBeInTheDocument();
+  });
+
+  it('auto-scans an uploaded receipt with a saved key and submits exact cent splits', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+
+    const geminiBody = {
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  merchant: 'Pasta Palace',
+                  items: [
+                    { name: 'Carbonara', amount: 18 },
+                    { name: 'Lasagna', amount: 12 },
+                  ],
+                  tax: 3,
+                  total: 33,
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    };
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(geminiBody),
+      json: async () => geminiBody,
+    }) as unknown as typeof fetch;
+
+    try {
+      const user = userEvent.setup();
+      const { onSubmitted } = renderWithApp();
+
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      const file = new File(['receipt'], 'receipt.jpg', { type: 'image/jpeg' });
+      await user.upload(fileInput, file);
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Description')).toHaveValue('Pasta Palace');
+      });
+      expect(screen.getByLabelText('Total Amount')).toHaveValue(33);
+      expect(screen.getByLabelText('Item 1 name')).toHaveValue('Carbonara');
+      expect(screen.getByLabelText('Item 2 name')).toHaveValue('Lasagna');
+      expect(screen.getByLabelText('Tax & fees')).toHaveValue(3);
+
+      await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]); // Paid By Alice
+      const itemCards = screen.getAllByRole('listitem');
+      await user.click(within(itemCards[0]).getByRole('button', { name: 'Alice' }));
+      await user.click(within(itemCards[1]).getByRole('button', { name: 'Bob' }));
+
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(onSubmitted).toHaveBeenCalledTimes(1);
+
+      const expenses = getStoredExpenses();
+      expect(expenses[0].amount).toBe(33);
+      // Subtotals: Alice 18, Bob 12 (3:2), Tax 3 -> Alice +1.80 = 19.80, Bob +1.20 = 13.20
+      expect(expenses[0].splits).toEqual([
+        { userId: 'u1', amount: 19.8 },
+        { userId: 'u2', amount: 13.2 },
+      ]);
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('shows inline scanner setup when no key is saved and scans after saving', async () => {
+    const restoreImage = mockImageProcessing();
+    const openaiBody = {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              merchant: 'Cafe Brew',
+              items: [{ name: 'Latte', amount: 5 }],
+              tax: 0.5,
+              total: 5.5,
+            }),
+          },
+        },
+      ],
+    };
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(openaiBody),
+      json: async () => openaiBody,
+    }) as unknown as typeof fetch;
+
+    try {
+      const user = userEvent.setup();
+      const { container } = renderWithApp();
+
+      // Ensure no nested <form> elements exist.
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      const file = new File(['receipt'], 'cafe.jpg', { type: 'image/jpeg' });
+      await user.upload(fileInput, file);
+
+      expect(await screen.findByText(/Enter your OpenAI or Google Gemini API key/)).toBeInTheDocument();
+      expect(container.querySelectorAll('form form')).toHaveLength(0);
+
+      await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
+      await user.type(screen.getByLabelText('API key'), 'sk-inline-key');
+      await user.click(screen.getByRole('button', { name: 'Save scanner settings' }));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Description')).toHaveValue('Cafe Brew');
+      });
+
+      // Key is saved strictly in its own localStorage slot, never in settleit_state.
+      expect(localStorage.getItem(SCANNER_STORAGE_KEY)).toContain('sk-inline-key');
+      expect(localStorage.getItem('settleit_state')).not.toContain('sk-inline-key');
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('shows unscaled percentage previews when incomplete and avoids negative auto-distribute', async () => {
+    const user = userEvent.setup();
+    renderWithApp();
+
+    await user.type(screen.getByLabelText('Total Amount'), '100');
+    await user.click(screen.getByRole('button', { name: 'Percent' }));
+
+    await user.type(screen.getByLabelText('Percentage for Alice'), '50');
+    // Partial preview must be 50.00 (not rescaled to 100.00).
+    expect(screen.getByText('= 50.00')).toBeInTheDocument();
+
+    // Tolerance edge case: 99.99% is already valid so auto-distribute bar stays hidden.
+    await user.clear(screen.getByLabelText('Percentage for Alice'));
+    await user.type(screen.getByLabelText('Percentage for Alice'), '99.99');
+    expect(screen.getByText(/100% allocated/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
+
+    // 99.98% across 2 empty users splits cleanly to 0.01 each (no negatives).
+    await user.clear(screen.getByLabelText('Percentage for Alice'));
+    await user.type(screen.getByLabelText('Percentage for Alice'), '99.98');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByLabelText('Percentage for Bob')).toHaveValue(0.01);
+    expect(screen.getByLabelText('Percentage for Carol')).toHaveValue(0.01);
+  });
+
+  it('hides fabricated split preview while itemized receipt is unbalanced', async () => {
+    const user = userEvent.setup();
+    renderWithApp();
+
+    await user.type(screen.getByLabelText('Total Amount'), '100');
+    await user.click(screen.getByRole('button', { name: 'By item' }));
+    await user.click(screen.getByRole('button', { name: 'Add item' }));
+    await user.type(screen.getByLabelText('Item 1 name'), 'Steak');
+    await user.type(screen.getByLabelText('Item 1 price'), '30');
+    const itemCards = screen.getAllByRole('listitem');
+    await user.click(within(itemCards[0]).getByRole('button', { name: 'Alice' }));
+
+    expect(screen.queryByText(/Split preview/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Split total:/)).not.toBeInTheDocument();
+  });
+
+  it('strips stale receiptBreakdown when switching an edited itemized expense to equal and avoids false scan warning on manual itemized edits', async () => {
+    const user = userEvent.setup();
+    const onSubmitted = jest.fn();
+    const existingExpense = {
+      id: 'exp-edit',
+      description: 'Lunch',
+      amount: 44,
+      paidBy: [{ userId: 'u1', amount: 44 }],
+      splitType: 'itemized' as const,
+      splits: [
+        { userId: 'u1', amount: 33 },
+        { userId: 'u2', amount: 11 },
+      ],
+      receiptBreakdown: {
+        items: [
+          { id: 'i1', name: 'Steak', amount: 30, assignedTo: ['u1'] },
+          { id: 'i2', name: 'Salad', amount: 10, assignedTo: ['u2'] },
+        ],
+        tax: 4,
+        taxSplitMode: 'proportional' as const,
+        receiptTotal: 44,
+      },
+      createdAt: 2000,
+    };
+
+    localStorage.setItem(
+      'settleit_state',
+      JSON.stringify({
+        ...SEEDED_STATE,
+        events: [{ ...SEEDED_STATE.events[0], expenses: [existingExpense] }],
+      })
+    );
+
+    render(
+      <AppProvider>
+        <ExpenseForm expense={existingExpense} onSubmitted={onSubmitted} />
+        <ExpenseList />
+      </AppProvider>
+    );
+
+    // Changing total on a manual itemized expense must NOT show "Differs from scanned receipt total".
+    const amountInput = screen.getByLabelText('Total Amount');
+    await user.clear(amountInput);
+    await user.type(amountInput, '60');
+    expect(screen.queryByText(/Differs from scanned receipt total/)).not.toBeInTheDocument();
+
+    // Switching to Equal and saving drops the stale receiptBreakdown.
+    await user.click(screen.getByRole('button', { name: 'Equal' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    const updated = getStoredExpenses()[0];
+    expect(updated.splitType).toBe('equal');
+    expect(updated.receiptBreakdown).toBeUndefined();
+    expect(screen.queryByText(/2 items/)).not.toBeInTheDocument();
+  });
+
+  it('disables scanning while offline and ignores stale scan cancellation', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+
+    const originalOnLine = navigator.onLine;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+
+    try {
+      const user = userEvent.setup();
+      const slowScanner = {
+        scan: jest.fn(
+          () =>
+            new Promise<never>(() => {
+              // Never resolves unless aborted
+            })
+        ),
+      };
+
+      localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+      const { rerender } = render(
+        <AppProvider>
+          <ExpenseForm scanner={slowScanner} />
+        </AppProvider>
+      );
+
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      await user.upload(fileInput, new File(['r'], 'r.jpg', { type: 'image/jpeg' }));
+
+      expect(await screen.findByText(/You are offline/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Scan receipt' })).toBeDisabled();
+      expect(slowScanner.scan).not.toHaveBeenCalled();
+
+      // Come back online, trigger a scan, then remove receipt before completion.
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+      act(() => {
+        window.dispatchEvent(new Event('online'));
+      });
+      rerender(
+        <AppProvider>
+          <ExpenseForm scanner={slowScanner} />
+        </AppProvider>
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Scan receipt' }));
+      expect(screen.getByRole('button', { name: 'Cancel scan' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Remove receipt' }));
+      expect(screen.queryByRole('button', { name: 'Cancel scan' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Receipt scan canceled.')).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: originalOnLine });
+      restoreImage();
+    }
+  });
+
+  it('informs the user before upload that an OpenAI or Google Gemini API key is required and hides notice after saving', async () => {
+    const user = userEvent.setup();
+    renderWithApp();
+
+    const receiptInput = screen.getByLabelText('Receipt (optional)');
+    const notice = screen.getByText(
+      /To use receipt upload and automatic scanning, enter your OpenAI or Google Gemini API key/
+    );
+    expect(notice).toBeInTheDocument();
+    expect(receiptInput).toHaveAttribute('aria-describedby', notice.id);
+
+    await user.click(screen.getByRole('button', { name: 'Enter API key' }));
+    await user.type(screen.getByLabelText('API key'), 'AIza-upfront');
+    await user.click(screen.getByRole('button', { name: 'Save scanner settings' }));
+
+    expect(
+      screen.queryByText(/To use receipt upload and automatic scanning/)
+    ).not.toBeInTheDocument();
+    expect(receiptInput).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('prompts for recapture, delete, or retain on unreadable receipts, blocks save, and deletes cleanly', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    const unreadableScanner = {
+      scan: jest.fn().mockRejectedValue(new ReceiptScanError('unreadableReceipt')),
+    };
+
+    try {
+      const user = userEvent.setup();
+      localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+      const onSubmitted = jest.fn();
+      render(
+        <AppProvider>
+          <ExpenseForm scanner={unreadableScanner} onSubmitted={onSubmitted} />
+        </AppProvider>
+      );
+
+      await user.type(screen.getByLabelText('Description'), 'Blurry dinner');
+      await user.type(screen.getByLabelText('Total Amount'), '25');
+      await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]);
+
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      await user.upload(fileInput, new File(['blurry'], 'blurry.jpg', { type: 'image/jpeg' }));
+
+      const alertPanel = await screen.findByRole('alert');
+      expect(alertPanel).toHaveTextContent(/No data could be extracted from this receipt/);
+      expect(screen.getByRole('button', { name: 'Recapture' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Delete image' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retain image' })).toBeInTheDocument();
+
+      // Saving is blocked while choice is unresolved.
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(onSubmitted).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(/Choose Recapture, Delete image, or Retain image before saving/)
+      ).toBeInTheDocument();
+
+      // Deleting removes preview, prompt, and stale validation alert, allowing normal save.
+      await user.click(screen.getByRole('button', { name: 'Delete image' }));
+      expect(screen.queryByAltText('Receipt preview')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/No data could be extracted from this receipt/)
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/Choose Recapture, Delete image, or Retain image before saving/)
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(onSubmitted).toHaveBeenCalledTimes(1);
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('recaptures an unreadable receipt and populates items when replacement scan succeeds', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    const clickSpy = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    const scanner = {
+      scan: jest
+        .fn()
+        .mockRejectedValueOnce(new ReceiptScanError('unreadableReceipt'))
+        .mockResolvedValueOnce({
+          merchant: 'Clear Cafe',
+          items: [{ name: 'Bagel', amount: 6 }],
+          tax: 0.6,
+          total: 6.6,
+        }),
+    };
+
+    try {
+      const user = userEvent.setup();
+      localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+      render(
+        <AppProvider>
+          <ExpenseForm scanner={scanner} />
+        </AppProvider>
+      );
+
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      await user.upload(fileInput, new File(['bad'], 'bad.jpg', { type: 'image/jpeg' }));
+      expect(await screen.findByRole('button', { name: 'Recapture' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Recapture' }));
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+
+      await user.upload(fileInput, new File(['good'], 'good.jpg', { type: 'image/jpeg' }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Description')).toHaveValue('Clear Cafe');
+      });
+      expect(screen.getByLabelText('Item 1 name')).toHaveValue('Bagel');
+      expect(screen.getByLabelText('Total Amount')).toHaveValue(6.6);
+      expect(
+        screen.queryByText(/No data could be extracted from this receipt/)
+      ).not.toBeInTheDocument();
+    } finally {
+      clickSpy.mockRestore();
+      restoreImage();
+    }
+  });
+
+  it('retains an unreadable receipt, enforces manual named items across re-scan cancel, and saves image with breakdown', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    const scanner = {
+      scan: jest
+        .fn()
+        .mockRejectedValueOnce(new ReceiptScanError('unreadableReceipt'))
+        .mockImplementationOnce(
+          () =>
+            new Promise<never>(() => {
+              // Hang until canceled
+            })
+        ),
+    };
+
+    try {
+      const user = userEvent.setup();
+      localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+      const onSubmitted = jest.fn();
+      render(
+        <AppProvider>
+          <ExpenseForm scanner={scanner} onSubmitted={onSubmitted} />
+        </AppProvider>
+      );
+
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      await user.upload(fileInput, new File(['faded'], 'faded.jpg', { type: 'image/jpeg' }));
+      await user.click(await screen.findByRole('button', { name: 'Retain image' }));
+
+      // Image stays attached, By item is active with a starter row.
+      expect(screen.getByAltText('Receipt preview')).toBeInTheDocument();
+      expect(screen.getByText(/Image retained\. Manually enter the items/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Item 1 name')).toHaveValue('');
+
+      await user.type(screen.getByLabelText('Description'), 'Faded Receipt');
+      await user.type(screen.getByLabelText('Total Amount'), '15');
+      await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]);
+
+      // Blank starter item is rejected.
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(
+        await screen.findByText('Enter the items from the retained receipt image before saving.')
+      ).toBeInTheDocument();
+      expect(onSubmitted).not.toHaveBeenCalled();
+
+      // Switching to Equal shows hint and blocks saving.
+      await user.click(screen.getByRole('button', { name: 'Equal' }));
+      expect(screen.getByText(/Switch to By item to manually enter its items/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(
+        await screen.findByText(/Because you retained an unreadable receipt image/)
+      ).toBeInTheDocument();
+      expect(onSubmitted).not.toHaveBeenCalled();
+
+      // Submitting mid-scan AND after canceling a re-scan must preserve the retained requirement.
+      await user.click(screen.getByRole('button', { name: 'Re-scan' }));
+      expect(screen.getByRole('button', { name: 'Cancel scan' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(
+        await screen.findByText(/Because you retained an unreadable receipt image/)
+      ).toBeInTheDocument();
+      expect(onSubmitted).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Cancel scan' }));
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(
+        await screen.findByText(/Because you retained an unreadable receipt image/)
+      ).toBeInTheDocument();
+
+      // Switch back via hint button, require item name, then fill valid item and save.
+      await user.click(screen.getByRole('button', { name: 'Switch to By item' }));
+      await user.type(screen.getByLabelText('Item 1 price'), '15');
+      const itemCard = screen.getAllByRole('listitem')[0];
+      await user.click(within(itemCard).getByRole('button', { name: 'Bob' }));
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(
+        await screen.findByText('Enter a name for each receipt item before saving.')
+      ).toBeInTheDocument();
+      expect(onSubmitted).not.toHaveBeenCalled();
+
+      await user.type(screen.getByLabelText('Item 1 name'), 'Sandwich');
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(onSubmitted).toHaveBeenCalledTimes(1);
+
+      const expenses = getStoredExpenses();
+      expect(expenses).toHaveLength(1);
+      expect(expenses[0].receiptImage).toBe('data:image/jpeg;base64,aGVsbG8=');
+      expect(expenses[0].splitType).toBe('itemized');
+      expect(expenses[0].receiptBreakdown?.items).toHaveLength(1);
+      expect(expenses[0].receiptBreakdown?.items[0].name).toBe('Sandwich');
+      expect(expenses[0].splits).toEqual([{ userId: 'u2', amount: 15 }]);
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('preserves unreadable prompt state when a replacement image fails to decode', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    const unreadableScanner = {
+      scan: jest.fn().mockRejectedValue(new ReceiptScanError('unreadableReceipt')),
+    };
+
+    try {
+      const user = userEvent.setup();
+      localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+      const onSubmitted = jest.fn();
+      render(
+        <AppProvider>
+          <ExpenseForm scanner={unreadableScanner} onSubmitted={onSubmitted} />
+        </AppProvider>
+      );
+
+      await user.type(screen.getByLabelText('Description'), 'Cafe');
+      await user.type(screen.getByLabelText('Total Amount'), '12');
+      await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]);
+
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      await user.upload(fileInput, new File(['bad'], 'bad.jpg', { type: 'image/jpeg' }));
+      expect(await screen.findByRole('button', { name: 'Retain image' })).toBeInTheDocument();
+
+      // Switch MockImage to fail decoding for the replacement upload.
+      class FailingImage {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          queueMicrotask(() => this.onerror?.());
+        }
+      }
+      global.Image = FailingImage as unknown as typeof Image;
+
+      await user.upload(fileInput, new File(['corrupt'], 'corrupt.jpg', { type: 'image/jpeg' }));
+      expect(await screen.findByText('Failed to process receipt image.')).toBeInTheDocument();
+      expect(screen.getByAltText('Receipt preview')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retain image' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(onSubmitted).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(/Choose Recapture, Delete image, or Retain image before saving/)
+      ).toBeInTheDocument();
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('omits aria-describedby on receipt input when API key is removed during unreadable prompt', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    const unreadableScanner = {
+      scan: jest.fn().mockRejectedValue(new ReceiptScanError('unreadableReceipt')),
+    };
+
+    try {
+      const user = userEvent.setup();
+      localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+      render(
+        <AppProvider>
+          <ExpenseForm scanner={unreadableScanner} />
+        </AppProvider>
+      );
+
+      const fileInput = screen.getByLabelText('Receipt (optional)');
+      await user.upload(fileInput, new File(['bad'], 'bad.jpg', { type: 'image/jpeg' }));
+      expect(await screen.findByRole('button', { name: 'Recapture' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Scanner settings' }));
+      await user.click(screen.getByRole('button', { name: 'Remove key' }));
+
+      expect(fileInput).not.toHaveAttribute('aria-describedby');
+    } finally {
+      restoreImage();
+    }
+  });
+});

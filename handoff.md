@@ -42,29 +42,42 @@ src/
     ConfirmDialog.tsx      Reusable accessible modal for destructive actions
     EventManager.tsx       List/create/delete events
     ParticipantManager.tsx Add/remove participants in active event
-    ExpenseForm.tsx        Create expenses (multi-payer, split type)
-    ExpenseList.tsx        List/remove expenses, view receipts
+    ExpenseForm.tsx        Create/edit expenses (receipt scan, multi-payer, 4 split modes)
+    ExpenseList.tsx        List/remove expenses, view receipts & item breakdowns
+    ItemizedSplitEditor.tsx Receipt line items, tax split mode, reconciliation & preview
+    PercentageSplitEditor.tsx Percentage split inputs with live cent-exact preview
+    ScannerSettingsForm.tsx BYOK AI vision provider, API key & model settings (inline or sheet)
     DebtSummary.tsx        Renders simplified debts
-    Header.tsx, ThemeToggle.tsx, InstallPrompt.tsx, ...
+    Header.tsx, ThemeToggle.tsx, InstallPrompt.tsx, OfflineBanner.tsx, MoreMenu.tsx, ...
   contexts/
     AppContext.tsx         Single source of truth for app state (reducer + useReducer)
-    ThemeContext.tsx       Light/dark/system theme
+    ThemeContext.tsx       Light/dark/high-contrast theme + meta theme-color sync
   hooks/
+    useOnlineStatus.ts     SSR-safe online/offline subscription via useSyncExternalStore
     usePanelState.ts       Per-event accordion open/closed memory
+    useScannerConfig.ts    SSR-safe BYOK scanner config subscription
   lib/
-    types.ts               Domain types + interfaces (SplitStrategy, IStorageService)
+    types.ts               Domain types + interfaces (SplitStrategy, IStorageService, IReceiptScanner)
+    money.ts               roundCents, isMonetaryZero, MONEY_EPSILON, distributeByWeights
     SplitCalculator.ts     Strategy registry/dispatcher
     strategies/
       EqualSplitStrategy.ts
       ManualSplitStrategy.ts
+      PercentageSplitStrategy.ts
+      ItemizedSplitStrategy.ts
+    receiptValidation.ts   Pure validators for itemized receipts and percentages
+    participantGuards.ts   Removal guards (payer, exclusive item, sole percentage)
+    ReceiptScannerService.ts BYOK AI Vision REST client (Gemini & OpenAI)
+    scannerSettings.ts     SSR-safe localStorage persistence (settleit_scanner_config)
     DebtSimplifier.ts      Net-balance + greedy settlement
     StorageService.ts      localStorage adapter with legacy-data migration
-    EventExportService.ts  JSON import/export
+    EventExportService.ts  JSON import/export with receiptBreakdown sanitization
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (network-first, cache fallback)
-  manifest.json     PWA manifest
+  sw.js             Service worker (settleit-v4: shell + bundle precache, SKIP_WAITING updates)
+  manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
+  icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
 ```
 
@@ -77,8 +90,7 @@ AppState = { events: Event[]; activeEventId: string | null }
 ```
 
 - All mutations dispatch through one `reducer` in [src/contexts/AppContext.tsx](src/contexts/AppContext.tsx).
-- The reducer is **pure** and intentionally not exported; tests in
-  [test/contexts/AppContext.test.ts](test/contexts/AppContext.test.ts) re-declare it to test in isolation. If you change reducer logic, change both places.
+- The reducer is exported from [src/contexts/AppContext.tsx](src/contexts/AppContext.tsx) and imported directly by [test/contexts/AppContext.test.ts](test/contexts/AppContext.test.ts) as the single source of truth.
 - Persistence is a side effect: `useEffect` saves `state` to `localStorage`
   on every change after initial hydration. Hydration is gated by an
   `initialized` flag so the first load doesn't clobber storage with
@@ -88,7 +100,16 @@ AppState = { events: Event[]; activeEventId: string | null }
 
 ### Strategy pattern for splits
 
-[`SplitCalculator`](src/lib/SplitCalculator.ts) holds a `Map<SplitType, SplitStrategy>`. New split modes (percentage, shares, by-item) are added by implementing `SplitStrategy` and calling `registerStrategy()`. Domain code never branches on split type — it asks the calculator.
+[`SplitCalculator`](src/lib/SplitCalculator.ts) holds a `Map<string, SplitStrategy>` with four registered strategies: `'equal'`, `'manual'`, `'percentage'` ([`PercentageSplitStrategy`](src/lib/strategies/PercentageSplitStrategy.ts)), and `'itemized'` ([`ItemizedSplitStrategy`](src/lib/strategies/ItemizedSplitStrategy.ts)). Percentage and itemized modes use largest-remainder allocation via [`distributeByWeights`](src/lib/money.ts) so rounded splits always sum exactly to the expense total.
+
+### Receipt scanning (BYOK AI Vision)
+
+- [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) implements `IReceiptScanner` using native `fetch` against **Google Gemini** (`generativelanguage.googleapis.com`, default `gemini-3.6-flash`) or **OpenAI** (`api.openai.com/v1/chat/completions`, default `gpt-4o-mini`).
+- API keys and model preferences live in `localStorage` under `settleit_scanner_config` via [`scannerSettings`](src/lib/scannerSettings.ts) (subscribed via [`useScannerConfig`](src/hooks/useScannerConfig.ts)) — intentionally separate from `settleit_state` so keys are never included in exported event JSON.
+- Uploaded receipts are downscaled twice: `800px / 0.6` for `localStorage` storage and `1600px / 0.85` in memory for OCR/vision clarity.
+- [`receiptValidation`](src/lib/receiptValidation.ts) enforces that items + tax equal the expense total, tax is non-negative, every non-zero item has at least one assignee, and percentages total 100%.
+- When no API key is configured, [`ExpenseForm`](src/components/ExpenseForm.tsx) shows an up-front notice explaining that an OpenAI or Google Gemini API key is required for receipt upload and scanning. If a scan yields no readable data (`unreadableReceipt` or `invalidResponse`), the user must choose **Recapture**, **Delete image**, or **Retain image** (which keeps the image, switches to `itemized`, and enforces manually entered named items before saving).
+- [`participantGuards`](src/lib/participantGuards.ts) blocks removing anyone who paid an expense, exclusively owns a non-zero itemized line item, or holds 100% of a percentage split; removing a shared member renormalizes surviving percentage splits to 100% and recalculates shared itemized splits.
 
 ### Debt simplification
 
@@ -110,8 +131,9 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — network-first with cache fallback, cache name versioned (`settleit-v2`). Bump the version when changing the shell to evict old caches.
-- Registered by `ServiceWorkerRegistration.tsx` in the client tree.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v4`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
+- [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 
 ### Confirmations for destructive actions
 
@@ -125,7 +147,7 @@ closes, click-outside closes.
 
 ### Internationalization-ready strings
 
-All confirmation-flow copy lives in [src/lib/messages.tsx](src/lib/messages.tsx),
+All confirmation-flow, receipt, split-mode, and scanner-settings copy lives in [src/lib/messages.tsx](src/lib/messages.tsx),
 grouped by feature. Variable strings are exposed as **functions**, not
 templates, so future locale data can be swapped in via a hook
 (`useMessages()`) returning the same shape — no component changes required.
@@ -138,7 +160,7 @@ A small `plural()` helper handles English plural forms.
 These are choices that may not be obvious from the code alone.
 
 ### Privacy / persistence
-- **No server, no telemetry.** Everything is local. Export/import is the only data-portability path.
+- **No server, no telemetry.** Everything is local. Export/import is the only data-portability path. Optional receipt scanning sends images directly from the browser to the user's configured Gemini or OpenAI endpoint using their own API key (`settleit_scanner_config`, never exported).
 - **localStorage, not IndexedDB.** Simpler API; size limits are acceptable because receipt images are downscaled before storage.
 - **Receipt images stored as base64 data URLs** inside the expense object. This keeps export self-contained but inflates storage; downscaling on capture is intentional.
 
@@ -152,7 +174,7 @@ These are choices that may not be obvious from the code alone.
   inflating **Total Spent**. Record one via the **Settle up** action on a debt
   row in [`DebtSummary`](src/components/DebtSummary.tsx); `REMOVE_PARTICIPANT`
   also drops payments referencing the removed person.
-- **Money is treated as cents internally for rounding** via the [`roundCents`](src/lib/money.ts) helper and the `MONEY_EPSILON` constant (0.005). Anything monetary should use these — do not inline `Math.round(x * 100) / 100`.
+- **Money is treated as cents internally for rounding** via the [`roundCents`](src/lib/money.ts) helper, [`distributeByWeights`](src/lib/money.ts), and the `MONEY_EPSILON` constant (0.005). Anything monetary should use these — do not inline `Math.round(x * 100) / 100`.
 
 ### UX
 - **Single-page navigation.** [`page.tsx`](src/app/page.tsx) conditionally renders `EventManager` (event list) or the active-event accordion view. No router routes.
@@ -176,7 +198,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` / `npm start` — production (static export to `./out`)
-- `npm test` — Jest (currently 13 suites / 106 tests). Add `--coverage`
+- `npm test` — Jest (currently 21 suites / 210 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 
@@ -341,7 +363,8 @@ Every user-visible change must remain i18n-ready:
       pluralization.
 - [ ] Destructive actions go through `ConfirmDialog` with a clear
       consequence summary.
-- [ ] Reducer changes mirrored in the test copy of the reducer.
+- [ ] Reducer changes covered by tests importing the reducer directly from
+      `src/contexts/AppContext.tsx`.
 - [ ] `handoff.md` / `README.md` updated if conventions or surface area
       changed.
 - [ ] No new top-level dependencies added without a clear justification.

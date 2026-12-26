@@ -53,7 +53,7 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold truncate">{expense.description}</p>
                 <p className="text-xs text-[var(--muted)]">
-                  Paid by <strong>{getPaidByLabel(expense.paidBy)}</strong> · {expense.splitType === 'equal' ? 'Equal' : 'Manual'}
+                  Paid by <strong>{getPaidByLabel(expense.paidBy)}</strong> · {messages.expenses.splitTypeLabel(expense.splitType)}
                 </p>
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -75,6 +75,46 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                 </span>
               ))}
             </div>
+            {expense.receiptBreakdown && Array.isArray(expense.receiptBreakdown.items) && expense.receiptBreakdown.items.length > 0 && (() => {
+              const taxValue =
+                typeof expense.receiptBreakdown.tax === 'number' &&
+                Number.isFinite(expense.receiptBreakdown.tax)
+                  ? expense.receiptBreakdown.tax
+                  : 0;
+              return (
+                <details className="receipt-breakdown-details mt-2">
+                  <summary className="text-xs text-[var(--text-secondary)] cursor-pointer">
+                    {messages.expenses.itemsSummary(
+                      expense.receiptBreakdown.items.length,
+                      taxValue.toFixed(2)
+                    )}
+                  </summary>
+                  <ul className="mt-1.5 space-y-1 text-xs" role="list">
+                    {expense.receiptBreakdown.items.map(item => (
+                      <li key={item.id} className="flex items-baseline justify-between gap-2">
+                        <span className="min-w-0 truncate">
+                          {item.name}{' '}
+                          <span className="text-[var(--muted)]">
+                            ({item.assignedTo.length > 0
+                              ? item.assignedTo.map(getName).join(', ')
+                              : messages.expenses.unassignedLabel})
+                          </span>
+                        </span>
+                        <span className="font-mono flex-shrink-0">
+                          {(typeof item.amount === 'number' && Number.isFinite(item.amount) ? item.amount : 0).toFixed(2)}
+                        </span>
+                      </li>
+                    ))}
+                    {taxValue !== 0 && (
+                      <li className="flex items-baseline justify-between gap-2 text-[var(--text-secondary)] border-t border-[var(--border)] pt-1">
+                        <span>{messages.expenses.taxLineLabel}</span>
+                        <span className="font-mono">{taxValue.toFixed(2)}</span>
+                      </li>
+                    )}
+                  </ul>
+                </details>
+              );
+            })()}
             {expense.receiptImage && (
               <button type="button" className="mt-2 receipt-thumb" onClick={() => setViewingReceipt(expense.receiptImage!)}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}

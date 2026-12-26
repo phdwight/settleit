@@ -1,12 +1,21 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Sheet } from '@/components/Sheet';
 import { NewEventForm } from '@/components/NewEventForm';
-import { useState } from 'react';
-import { DownloadIcon, UploadIcon, TrashIcon, ArrowLeftIcon, PlusIcon } from '@/components/icons';
+import { ScannerSettingsForm } from '@/components/ScannerSettingsForm';
+import {
+  DownloadIcon,
+  UploadIcon,
+  TrashIcon,
+  ArrowLeftIcon,
+  PlusIcon,
+  SparklesIcon,
+} from '@/components/icons';
+import { useScannerConfig } from '@/hooks/useScannerConfig';
+import { messages } from '@/lib/messages';
 
 interface MoreMenuProps {
   onEventCreated?: () => void;
@@ -17,6 +26,8 @@ export function MoreMenu({ onEventCreated }: MoreMenuProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [creatingEvent, setCreatingEvent] = useState(false);
+  const [editingScanner, setEditingScanner] = useState(false);
+  const scannerConfigured = useScannerConfig() !== null;
 
   const clearStorage = async () => {
     localStorage.clear();
@@ -52,6 +63,15 @@ export function MoreMenu({ onEventCreated }: MoreMenuProps) {
           <ArrowLeftIcon className="w-5 h-5" />
           <span>Switch event</span>
         </button>
+        <button onClick={() => setEditingScanner(true)} className="more-row">
+          <SparklesIcon className="w-5 h-5" />
+          <span className="flex-1">{messages.scanner.menuLabel}</span>
+          <span className={`scanner-badge ${scannerConfigured ? 'configured' : ''}`}>
+            {scannerConfigured
+              ? messages.scanner.statusConfigured
+              : messages.scanner.statusNotSet}
+          </span>
+        </button>
         <button onClick={exportEvent} className="more-row">
           <DownloadIcon className="w-5 h-5" />
           <span>Export this event</span>
@@ -73,15 +93,23 @@ export function MoreMenu({ onEventCreated }: MoreMenuProps) {
 
       <ConfirmDialog
         open={confirmingClear}
-        title="Clear all data?"
-        confirmLabel="Clear everything"
-        message={<p>This permanently deletes all events, participants, and expenses on this device. This cannot be undone.</p>}
+        title={messages.more.clearTitle}
+        confirmLabel={messages.more.clearConfirm}
+        message={messages.more.clearBody}
         onConfirm={clearStorage}
         onCancel={() => setConfirmingClear(false)}
       />
 
       <Sheet open={creatingEvent} title="New event" onClose={() => setCreatingEvent(false)}>
         <NewEventForm onSubmitted={() => { setCreatingEvent(false); onEventCreated?.(); }} />
+      </Sheet>
+
+      <Sheet
+        open={editingScanner}
+        title={messages.scanner.sheetTitle}
+        onClose={() => setEditingScanner(false)}
+      >
+        <ScannerSettingsForm />
       </Sheet>
     </section>
   );

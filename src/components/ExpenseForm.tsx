@@ -1,14 +1,39 @@
 'use client';
 
-import { useState, useMemo, useRef } from 'react';
+import { useId, useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '@/contexts/AppContext';
-import type { SplitType, Expense } from '@/lib/types';
-import { roundCents } from '@/lib/money';
+import type {
+  SplitType,
+  Expense,
+  ReceiptItem,
+  ReceiptBreakdown,
+  TaxSplitMode,
+  ReceiptScannerConfig,
+  IReceiptScanner,
+} from '@/lib/types';
+import { distributeByWeights, isMonetaryZero, roundCents } from '@/lib/money';
+import { generateId } from '@/lib/generateId';
+import { loadScannerConfig } from '@/lib/scannerSettings';
+import { useScannerConfig } from '@/hooks/useScannerConfig';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { ReceiptScanError, ReceiptScannerService } from '@/lib/ReceiptScannerService';
+import { validateItemizedBreakdown, validatePercentages } from '@/lib/receiptValidation';
+import { messages } from '@/lib/messages';
+import { SparklesIcon } from '@/components/icons';
+import { ScannerSettingsForm } from '@/components/ScannerSettingsForm';
+import { ItemizedSplitEditor } from '@/components/ItemizedSplitEditor';
+import { PercentageSplitEditor } from '@/components/PercentageSplitEditor';
 
 interface ExpenseFormProps {
   expense?: Expense;
   onSubmitted?: () => void;
+  scanner?: IReceiptScanner;
 }
+
+type UnreadableReceiptState = 'none' | 'prompt' | 'retained';
+
+const SPLIT_MODES: SplitType[] = ['equal', 'itemized', 'manual', 'percentage'];
+const defaultScannerService = new ReceiptScannerService();
 
 function downscaleImage(file: File, maxDim: number, quality: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -35,46 +60,109 @@ function downscaleImage(file: File, maxDim: number, quality: number): Promise<st
   });
 }
 
-export function ExpenseForm({ expense, onSubmitted }: ExpenseFormProps) {
+export function ExpenseForm({
+  expense,
+  onSubmitted,
+  scanner = defaultScannerService,
+}: ExpenseFormProps) {
   const { participants, addExpense, updateExpense } = useApp();
+  const scannerConfig = useScannerConfig();
+  const isOnline = useOnlineStatus();
   const isEditing = expense !== undefined;
+  const receiptNoticeId = `${useId()}-receipt-notice`;
+
   const [description, setDescription] = useState(expense?.description ?? '');
   const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
   const [payers, setPayers] = useState<Record<string, string>>(() =>
     expense ? Object.fromEntries(expense.paidBy.map(p => [p.userId, String(p.amount)])) : {}
-  ); // userId -> amount string
+  );
   const [splitType, setSplitType] = useState<SplitType>(expense?.splitType ?? 'equal');
   const [manualAmounts, setManualAmounts] = useState<Record<string, string>>(() =>
     expense && expense.splitType === 'manual'
       ? Object.fromEntries(expense.splits.map(s => [s.userId, String(s.amount)]))
       : {}
   );
+  const [percentages, setPercentages] = useState<Record<string, string>>(() =>
+    expense?.splitPercentages
+      ? Object.fromEntries(
+          Object.entries(expense.splitPercentages).map(([id, pct]) => [id, String(pct)])
+        )
+      : {}
+  );
   const [selectedParticipants, setSelectedParticipants] = useState<string[]>(() =>
     expense ? expense.splits.map(s => s.userId) : []
   );
+
+  // Receipt image + itemized breakdown state
   const [receiptImage, setReceiptImage] = useState<string | undefined>(expense?.receiptImage);
+  const [scanImage, setScanImage] = useState<string | undefined>(undefined);
+  const [receiptItems, setReceiptItems] = useState<ReceiptItem[]>(
+    () => expense?.receiptBreakdown?.items ?? []
+  );
+  const [receiptTax, setReceiptTax] = useState<string>(() =>
+    expense?.receiptBreakdown ? expense.receiptBreakdown.tax.toFixed(2) : ''
+  );
+  const [taxSplitMode, setTaxSplitMode] = useState<TaxSplitMode>(
+    () => expense?.receiptBreakdown?.taxSplitMode ?? 'proportional'
+  );
+  const [scannedReceiptTotal, setScannedReceiptTotal] = useState<number | undefined>(
+    () => expense?.receiptBreakdown?.scannedTotal
+  );
+
+  // Scanner UI state
+  const [showScannerSetup, setShowScannerSetup] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
+  const [scanError, setScanError] = useState('');
+  const [unreadableState, setUnreadableState] = useState<UnreadableReceiptState>('none');
+
+  // Form validation errors
   const [error, setError] = useState('');
   const [manualError, setManualError] = useState('');
+  const [percentError, setPercentError] = useState('');
+  const [itemizedError, setItemizedError] = useState('');
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const uploadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      uploadSeqRef.current += 1;
+      const prev = abortRef.current;
+      abortRef.current = null;
+      prev?.abort();
+    };
+  }, []);
 
   const payerCount = Object.keys(payers).length;
+  const totalAmount = parseFloat(amount) || 0;
+
+  const syncTotal = (nextTotal: string) => {
+    setAmount(nextTotal);
+    setPayers(prev => {
+      const keys = Object.keys(prev);
+      if (keys.length !== 1) return prev;
+      return { [keys[0]]: nextTotal };
+    });
+  };
 
   const togglePayer = (id: string) => {
     setPayers(prev => {
       const next = { ...prev };
       if (id in next) {
         delete next[id];
-        // If only one payer remains, auto-assign full amount
         const remaining = Object.keys(next);
         if (remaining.length === 1) {
           next[remaining[0]] = amount;
         }
       } else {
         if (Object.keys(next).length === 0) {
-          // First payer: auto-assign full amount
           next[id] = amount;
         } else {
-          // Multiple payers: new ones start at empty, reset existing to empty too
           next[id] = '';
           for (const key of Object.keys(next)) {
             next[key] = '';
@@ -91,36 +179,188 @@ export function ExpenseForm({ expense, onSubmitted }: ExpenseFormProps) {
     );
   };
 
-  const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const runScan = async (imageDataUrl: string, config: ReceiptScannerConfig) => {
+    const prevController = abortRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    prevController?.abort();
+
+    setScanning(true);
+    setScanError('');
+    setScanStatus('');
+
     try {
-      const dataUrl = await downscaleImage(file, 800, 0.6);
-      setReceiptImage(dataUrl);
-    } catch {
-      setError('Failed to process receipt image.');
+      const parsed = await scanner.scan(imageDataUrl, config, controller.signal);
+      if (!mountedRef.current || abortRef.current !== controller || controller.signal.aborted) {
+        return;
+      }
+
+      setUnreadableState('none');
+      const totalStr = parsed.total.toFixed(2);
+      if (parsed.total > 0) {
+        setScannedReceiptTotal(parsed.total);
+        syncTotal(totalStr);
+      }
+
+      if (parsed.merchant) {
+        setDescription(prev => (prev.trim() === '' ? parsed.merchant! : prev));
+      }
+
+      setReceiptItems(
+        parsed.items.map(item => ({
+          id: generateId(),
+          name: item.name,
+          amount: item.amount,
+          assignedTo: [],
+        }))
+      );
+      setReceiptTax(parsed.tax.toFixed(2));
+      setItemizedError('');
+
+      if (parsed.items.length > 0) {
+        setSplitType('itemized');
+      }
+
+      setScanStatus(
+        messages.receipt.scannedSummary(
+          parsed.items.length,
+          parsed.tax.toFixed(2),
+          parsed.total > 0 ? totalStr : totalAmount.toFixed(2)
+        )
+      );
+    } catch (err) {
+      if (!mountedRef.current || abortRef.current !== controller) return;
+      if (err instanceof ReceiptScanError && err.code === 'aborted') {
+        setScanStatus(messages.receipt.scanCanceled);
+      } else if (
+        err instanceof ReceiptScanError &&
+        (err.code === 'unreadableReceipt' || err.code === 'invalidResponse')
+      ) {
+        setUnreadableState('prompt');
+        setScanError('');
+        setScanStatus('');
+      } else {
+        setScanError(
+          err instanceof ReceiptScanError
+            ? messages.scanner.errors[err.code]
+            : messages.scanner.errors.apiError
+        );
+      }
+    } finally {
+      if (mountedRef.current && abortRef.current === controller) {
+        abortRef.current = null;
+        setScanning(false);
+      }
     }
   };
 
-  // Manual split: compute remaining amount
-  const splitParticipants = useMemo(() =>
-    selectedParticipants.length > 0
-      ? participants.filter(p => selectedParticipants.includes(p.id))
-      : participants,
+  const handleCancelScan = () => {
+    const controller = abortRef.current;
+    abortRef.current = null;
+    controller?.abort();
+    setScanning(false);
+    setScanError('');
+    setScanStatus(messages.receipt.scanCanceled);
+  };
+
+  const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const seq = ++uploadSeqRef.current;
+    const prevController = abortRef.current;
+    abortRef.current = null;
+    prevController?.abort();
+    setScanning(false);
+    setError('');
+
+    try {
+      const [storedDataUrl, highResDataUrl] = await Promise.all([
+        downscaleImage(file, 800, 0.6),
+        downscaleImage(file, 1600, 0.85),
+      ]);
+      if (!mountedRef.current || uploadSeqRef.current !== seq) return;
+
+      setUnreadableState('none');
+      setScannedReceiptTotal(undefined);
+      setScanError('');
+      setScanStatus('');
+      setReceiptImage(storedDataUrl);
+      setScanImage(highResDataUrl);
+
+      const activeConfig = loadScannerConfig();
+      if (activeConfig) {
+        setShowScannerSetup(false);
+        if (isOnline) {
+          void runScan(highResDataUrl, activeConfig);
+        }
+      } else {
+        setShowScannerSetup(true);
+      }
+    } catch {
+      if (!mountedRef.current || uploadSeqRef.current !== seq) return;
+      setError(messages.receipt.errors.imageLoadFailed);
+    }
+  };
+
+  const handleRemoveReceipt = () => {
+    uploadSeqRef.current += 1;
+    const prevController = abortRef.current;
+    abortRef.current = null;
+    prevController?.abort();
+    setUnreadableState('none');
+    setScanning(false);
+    setReceiptImage(undefined);
+    setScanImage(undefined);
+    setScannedReceiptTotal(undefined);
+    setScanStatus('');
+    setScanError('');
+    setError('');
+    setItemizedError('');
+    setShowScannerSetup(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleRecaptureReceipt = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleRetainUnreadableReceipt = () => {
+    setUnreadableState('retained');
+    setScanError('');
+    setScanStatus('');
+    setItemizedError('');
+    setError('');
+    setSplitType('itemized');
+    setReceiptItems(prev =>
+      prev.length > 0 ? prev : [{ id: generateId(), name: '', amount: 0, assignedTo: [] }]
+    );
+  };
+
+  const splitParticipants = useMemo(
+    () =>
+      selectedParticipants.length > 0
+        ? participants.filter(p => selectedParticipants.includes(p.id))
+        : participants,
     [selectedParticipants, participants]
   );
 
   const manualTotal = useMemo(() => {
-    return splitParticipants.reduce((sum, p) => sum + (parseFloat(manualAmounts[p.id] ?? '') || 0), 0);
+    return splitParticipants.reduce(
+      (sum, p) => sum + (parseFloat(manualAmounts[p.id] ?? '') || 0),
+      0
+    );
   }, [manualAmounts, splitParticipants]);
 
-  const totalAmount = parseFloat(amount) || 0;
   const remaining = roundCents(totalAmount - manualTotal);
 
-  // Check if we can offer auto-distribute: remaining > 0 and at least one person has no value
   const canAutoDistribute = useMemo(() => {
     if (remaining <= 0 || totalAmount <= 0) return false;
-    const filledCount = splitParticipants.filter(p => (parseFloat(manualAmounts[p.id] ?? '') || 0) > 0).length;
+    const filledCount = splitParticipants.filter(
+      p => (parseFloat(manualAmounts[p.id] ?? '') || 0) > 0
+    ).length;
     const emptyCount = splitParticipants.length - filledCount;
     return filledCount >= 1 && emptyCount >= 1;
   }, [remaining, totalAmount, splitParticipants, manualAmounts]);
@@ -130,71 +370,203 @@ export function ExpenseForm({ expense, onSubmitted }: ExpenseFormProps) {
       .filter(p => !(parseFloat(manualAmounts[p.id] ?? '') > 0))
       .map(p => p.id);
     if (emptyIds.length === 0) return;
-    const each = roundCents(remaining / emptyIds.length);
-    // Adjust last one for rounding
+    const allocated = distributeByWeights(
+      remaining,
+      emptyIds.map(id => ({ key: id, weight: 1 }))
+    );
     const updates: Record<string, string> = {};
-    emptyIds.forEach((id, i) => {
-      if (i === emptyIds.length - 1) {
-        const allocated = each * (emptyIds.length - 1);
-        updates[id] = roundCents(remaining - allocated).toFixed(2);
-      } else {
-        updates[id] = each.toFixed(2);
-      }
-    });
+    for (const id of emptyIds) {
+      updates[id] = (allocated[id] ?? 0).toFixed(2);
+    }
     setManualAmounts(prev => ({ ...prev, ...updates }));
+  };
+
+  const handleEqualizePayers = () => {
+    const ids = Object.keys(payers);
+    if (ids.length === 0) return;
+    const allocated = distributeByWeights(
+      totalAmount,
+      ids.map(id => ({ key: id, weight: 1 }))
+    );
+    const updated: Record<string, string> = {};
+    for (const id of ids) {
+      updated[id] = (allocated[id] ?? 0).toFixed(2);
+    }
+    setPayers(updated);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setManualError('');
+    setPercentError('');
+    setItemizedError('');
 
-    const amt = parseFloat(amount);
+    if (unreadableState === 'prompt') {
+      setError(messages.receipt.errors.unreadableUnresolved);
+      return;
+    }
+
+    const amt = roundCents(parseFloat(amount));
     if (!description.trim()) { setError('Please enter a description.'); return; }
     if (isNaN(amt) || amt <= 0) { setError('Please enter a valid amount.'); return; }
 
-    // Validate payers
     const payerIds = Object.keys(payers);
     if (payerIds.length === 0) { setError('Please select at least one payer.'); return; }
 
     let payerDetails;
     if (payerIds.length === 1) {
-      // Single payer: auto-assign full amount
       payerDetails = [{ userId: payerIds[0], amount: amt }];
     } else {
       payerDetails = payerIds.map(id => ({
         userId: id,
-        amount: parseFloat(payers[id]) || 0,
+        amount: roundCents(parseFloat(payers[id]) || 0),
       }));
-      const payerTotal = payerDetails.reduce((s, p) => s + p.amount, 0);
-      if (Math.abs(payerTotal - amt) > 0.01) {
-        setError(`Payer amounts total ${payerTotal.toFixed(2)} but expense is ${amt.toFixed(2)}. They must match.`);
+      const payerTotal = roundCents(payerDetails.reduce((s, p) => s + p.amount, 0));
+      if (!isMonetaryZero(payerTotal - amt)) {
+        setError(messages.receipt.errors.payerMismatch(payerTotal.toFixed(2), amt.toFixed(2)));
         return;
       }
     }
 
-    const ids = selectedParticipants.length > 0 ? selectedParticipants : participants.map(p => p.id);
+    const allParticipantIds = participants.map(p => p.id);
+    let ids = splitParticipants.map(p => p.id);
     if (ids.length === 0) { setError('Add participants first.'); return; }
 
-    const manualMap = splitType === 'manual'
-      ? Object.fromEntries(Object.entries(manualAmounts).map(([k, v]) => [k, parseFloat(v) || 0]))
-      : undefined;
+    if (unreadableState === 'retained' && splitType !== 'itemized') {
+      setError(messages.receipt.errors.retainedRequiresItems);
+      return;
+    }
 
-    if (splitType === 'manual' && manualMap) {
-      const total = Object.values(manualMap).reduce((a, b) => a + b, 0);
-      if (Math.abs(total - amt) > 0.01) {
-        setManualError(`Manual amounts total ${total.toFixed(2)} but expense is ${amt.toFixed(2)}. They must match.`);
+    const taxNum = roundCents(parseFloat(receiptTax) || 0);
+    const savedBreakdown: ReceiptBreakdown | undefined =
+      splitType === 'itemized'
+        ? {
+            items: receiptItems,
+            tax: taxNum,
+            taxSplitMode,
+            receiptTotal: amt,
+            ...(scannedReceiptTotal !== undefined ? { scannedTotal: scannedReceiptTotal } : {}),
+          }
+        : undefined;
+
+    let manualMap: Record<string, number> | undefined;
+    let pctMap: Record<string, number> | undefined;
+
+    if (splitType === 'manual') {
+      manualMap = Object.fromEntries(
+        ids.map(id => [id, roundCents(parseFloat(manualAmounts[id] ?? '') || 0)])
+      );
+      const total = roundCents(Object.values(manualMap).reduce((a, b) => a + b, 0));
+      if (!isMonetaryZero(total - amt)) {
+        setManualError(messages.receipt.errors.manualMismatch(total.toFixed(2), amt.toFixed(2)));
         return;
       }
+    } else if (splitType === 'percentage') {
+      pctMap = Object.fromEntries(
+        ids.map(id => [id, parseFloat(percentages[id] ?? '') || 0])
+      );
+      const pctValidation = validatePercentages(pctMap, ids);
+      if (pctValidation.hasNegative) {
+        setPercentError(messages.receipt.errors.percentNegative);
+        return;
+      }
+      if (!pctValidation.isValid) {
+        setPercentError(messages.receipt.errors.percentMismatch(pctValidation.totalPercent.toFixed(2)));
+        return;
+      }
+    } else if (splitType === 'itemized' && savedBreakdown) {
+      if (
+        unreadableState === 'retained' &&
+        (receiptItems.length === 0 ||
+          receiptItems.every(item => item.name.trim() === '' && isMonetaryZero(item.amount)))
+      ) {
+        setItemizedError(messages.receipt.errors.retainedNoItems);
+        return;
+      }
+      if (
+        unreadableState === 'retained' &&
+        receiptItems.some(item => !isMonetaryZero(item.amount) && item.name.trim() === '')
+      ) {
+        setItemizedError(messages.receipt.errors.missingItemNames);
+        return;
+      }
+      const itemValidation = validateItemizedBreakdown(amt, savedBreakdown, allParticipantIds);
+      if (receiptItems.length === 0) {
+        setItemizedError(messages.receipt.errors.noItems);
+        return;
+      }
+      if (itemValidation.hasNegativeTax) {
+        setItemizedError(messages.receipt.errors.negativeTax);
+        return;
+      }
+      if (!itemValidation.isBalanced) {
+        setItemizedError(
+          messages.receipt.errors.totalMismatch(
+            itemValidation.computedTotal.toFixed(2),
+            itemValidation.targetTotal.toFixed(2)
+          )
+        );
+        return;
+      }
+      if (itemValidation.unassignedItemIds.length > 0) {
+        setItemizedError(
+          messages.receipt.errors.unassignedItems(itemValidation.unassignedItemIds.length)
+        );
+        return;
+      }
+      if (itemValidation.hasNegativeShare) {
+        setItemizedError(messages.receipt.errors.negativePersonShare);
+        return;
+      }
+      if (itemValidation.includedParticipantIds.length === 0) {
+        setItemizedError(messages.receipt.errors.noAssignees);
+        return;
+      }
+      ids = itemValidation.includedParticipantIds;
     }
-    setManualError('');
+
+    const payload = {
+      description,
+      amount: amt,
+      paidBy: payerDetails,
+      splitType,
+      manualAmounts: manualMap,
+      percentages: pctMap,
+      receiptBreakdown: savedBreakdown,
+      participantIds: ids,
+      receiptImage,
+    };
 
     if (isEditing) {
-      updateExpense(expense.id, { description, amount: amt, paidBy: payerDetails, splitType, manualAmounts: manualMap, participantIds: ids, receiptImage });
+      updateExpense(expense.id, payload);
     } else {
-      addExpense({ description, amount: amt, paidBy: payerDetails, splitType, manualAmounts: manualMap, participantIds: ids, receiptImage });
+      addExpense(payload);
     }
-    setDescription(''); setAmount(''); setPayers({}); setSplitType('equal');
-    setManualAmounts({}); setSelectedParticipants([]); setReceiptImage(undefined);
+
+    uploadSeqRef.current += 1;
+    const prevController = abortRef.current;
+    abortRef.current = null;
+    prevController?.abort();
+
+    setUnreadableState('none');
+    setDescription('');
+    setAmount('');
+    setPayers({});
+    setSplitType('equal');
+    setManualAmounts({});
+    setPercentages({});
+    setSelectedParticipants([]);
+    setReceiptImage(undefined);
+    setScanImage(undefined);
+    setReceiptItems([]);
+    setReceiptTax('');
+    setTaxSplitMode('proportional');
+    setScannedReceiptTotal(undefined);
+    setScanStatus('');
+    setScanError('');
+    setShowScannerSetup(false);
+    setScanning(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
     onSubmitted?.();
   };
@@ -205,165 +577,476 @@ export function ExpenseForm({ expense, onSubmitted }: ExpenseFormProps) {
     );
   }
 
+  const scannableImage = scanImage ?? receiptImage;
+  const hasReceiptNotice =
+    !scannerConfig && (!receiptImage || (!scanning && unreadableState !== 'prompt'));
+  const showsReceiptDiff =
+    scannedReceiptTotal !== undefined &&
+    totalAmount > 0 &&
+    !isMonetaryZero(totalAmount - scannedReceiptTotal);
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        {error && <p role="alert" className="error-msg">{error}</p>}
-        <div className="form-group">
-          <label htmlFor="description" className="label">Description</label>
-          <input id="description" type="text" value={description} onChange={e => setDescription(e.target.value)}
-            placeholder="e.g. Dinner at Mario's" className="input" required maxLength={100} />
+      {error && <p role="alert" className="error-msg">{error}</p>}
+
+      <div className="form-group">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="receipt" className="label">{messages.receipt.uploadLabel}</label>
+          <button
+            type="button"
+            onClick={() => setShowScannerSetup(prev => !prev)}
+            className="btn btn-ghost btn-sm"
+            aria-expanded={showScannerSetup}
+          >
+            <SparklesIcon className="w-3.5 h-3.5" />
+            <span>
+              {showScannerSetup
+                ? messages.scanner.hideSetup
+                : scannerConfig
+                  ? messages.scanner.changeKeyCta
+                  : messages.scanner.setupCta}
+            </span>
+          </button>
         </div>
-        <div className="form-group">
-          <label htmlFor="amount" className="label">Total Amount</label>
-          <div className="relative">
-            <input id="amount" type="number" min="0.01" step="0.01" value={amount}
-              onChange={e => setAmount(e.target.value)} placeholder="0.00"
-              className="input font-mono" required />
-          </div>
-        </div>
-        <div className="form-group">
-          <span className="label">Paid By</span>
-          <div className="flex flex-wrap gap-2 mb-2">
-            {participants.map(p => (
-              <button key={p.id} type="button"
-                onClick={() => togglePayer(p.id)}
-                className={`participant-toggle ${p.id in payers ? 'active' : ''}`}
-                aria-pressed={p.id in payers}>
-                {p.name}
+        <input
+          id="receipt"
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleReceiptChange}
+          aria-describedby={hasReceiptNotice ? receiptNoticeId : undefined}
+          className="input text-sm"
+        />
+
+        {!scannerConfig && !receiptImage && (
+          <div className="scanner-notice mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p id={receiptNoticeId} className="text-xs text-[var(--text-secondary)] flex-1 min-w-0">
+              {messages.scanner.apiKeyRequiredNotice}
+            </p>
+            {!showScannerSetup && (
+              <button
+                type="button"
+                onClick={() => setShowScannerSetup(true)}
+                className="btn btn-ghost btn-sm flex-shrink-0"
+              >
+                {messages.scanner.setupApiKeyButton}
               </button>
-            ))}
+            )}
           </div>
-          {payerCount > 1 && (
-            <div className="space-y-2">
-              <div className="auto-distribute-bar">
-                <span className="text-xs text-[var(--text-secondary)]">
-                  Split <strong className="font-mono">{totalAmount.toFixed(2)}</strong> equally among {payerCount}?
-                </span>
-                <button type="button" className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    const ids = Object.keys(payers);
-                    const each = roundCents(totalAmount / ids.length);
-                    const updated: Record<string, string> = {};
-                    ids.forEach((id, i) => {
-                      if (i === ids.length - 1) {
-                        updated[id] = roundCents(totalAmount - each * (ids.length - 1)).toFixed(2);
-                      } else {
-                        updated[id] = each.toFixed(2);
-                      }
-                    });
-                    setPayers(updated);
-                  }}
-                  disabled={totalAmount <= 0}>
-                  Apply
-                </button>
-              </div>
-              {Object.keys(payers).map(id => {
-                const p = participants.find(pp => pp.id === id);
-                if (!p) return null;
-                return (
-                  <div key={id} className="flex items-center gap-2">
-                    <span className="w-24 text-sm truncate">{p.name}</span>
-                    <input type="number" min="0" step="0.01"
-                      value={payers[id] ?? ''}
-                      onChange={e => setPayers(prev => ({ ...prev, [id]: e.target.value }))}
-                      placeholder="0.00" className="input flex-1 font-mono" aria-label={`Amount paid by ${p.name}`} />
-                  </div>
-                );
-              })}
-              {(() => {
-                const payerTotal = Object.values(payers).reduce((s, v) => s + (parseFloat(v) || 0), 0);
-                const lacking = roundCents(totalAmount - payerTotal);
-                return (
-                  <p className="text-xs text-[var(--muted)]">
-                    Payer total: <span className="font-mono">{payerTotal.toFixed(2)}</span> / <span className="font-mono">{totalAmount.toFixed(2)}</span>
-                    {lacking !== 0 && (
-                      <span className={`ml-2 font-mono ${lacking > 0 ? 'text-[var(--danger)]' : 'text-[var(--danger)]'}`}>
-                        (lacking: {lacking.toFixed(2)})
-                      </span>
-                    )}
-                    {lacking === 0 && (
-                      <span className="ml-2 text-[var(--success)]">✓</span>
+        )}
+
+        {receiptImage && (
+          <div className="mt-2 flex items-start gap-3">
+            <div className="relative inline-block flex-shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={receiptImage} alt="Receipt preview" className="receipt-preview" />
+              <button
+                type="button"
+                onClick={handleRemoveReceipt}
+                className="icon-btn receipt-remove"
+                aria-label={messages.receipt.removeReceiptAria}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex-1 min-w-0 space-y-2">
+              {scanning ? (
+                <div className="space-y-1.5">
+                  <p role="status" aria-live="polite" className="text-xs text-[var(--text-secondary)]">
+                    {messages.receipt.scanning(
+                      messages.scanner.providerNames[scannerConfig?.provider ?? 'gemini']
                     )}
                   </p>
-                );
-              })()}
+                  <progress
+                    className="scan-progress"
+                    aria-label={messages.receipt.scanning(
+                      messages.scanner.providerNames[scannerConfig?.provider ?? 'gemini']
+                    )}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCancelScan}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    {messages.receipt.cancelScanButton}
+                  </button>
+                </div>
+              ) : unreadableState === 'prompt' ? (
+                <div className="receipt-unreadable-panel space-y-2" role="alert">
+                  <p className="text-xs text-[var(--text)]">
+                    {messages.receipt.unreadableNotice}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleRecaptureReceipt}
+                      className="btn btn-primary btn-sm"
+                    >
+                      {messages.receipt.recaptureButton}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRemoveReceipt}
+                      className="btn btn-ghost btn-sm"
+                    >
+                      {messages.receipt.deleteImageButton}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRetainUnreadableReceipt}
+                      className="btn btn-ghost btn-sm"
+                    >
+                      {messages.receipt.retainImageButton}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {unreadableState === 'retained' && (
+                    <p role="status" aria-live="polite" className="text-xs text-[var(--text-secondary)]">
+                      {messages.receipt.retainedManualNotice}
+                    </p>
+                  )}
+                  {scannerConfig && scannableImage ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void runScan(scannableImage, scannerConfig)}
+                        className="btn btn-ghost btn-sm"
+                        disabled={!isOnline}
+                      >
+                        <SparklesIcon className="w-3.5 h-3.5" />
+                        <span>
+                          {receiptItems.length > 0
+                            ? messages.receipt.rescanButton
+                            : messages.receipt.scanButton}
+                        </span>
+                      </button>
+                      {!isOnline && (
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {messages.pwa.offlineScanHint}
+                        </p>
+                      )}
+                    </>
+                  ) : !scannerConfig ? (
+                    <div className="space-y-1.5">
+                      <p id={receiptNoticeId} className="text-xs text-[var(--text-secondary)]">
+                        {messages.scanner.inlinePrompt}
+                      </p>
+                      {!showScannerSetup && (
+                        <button
+                          type="button"
+                          onClick={() => setShowScannerSetup(true)}
+                          className="btn btn-ghost btn-sm"
+                        >
+                          {messages.scanner.setupApiKeyButton}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                  {scanStatus && (
+                    <p role="status" aria-live="polite" className="scanner-status-ok">
+                      {scanStatus}
+                    </p>
+                  )}
+                  {scanError && (
+                    <p role="alert" className="text-xs text-[var(--danger)]">
+                      {scanError}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
-          )}
-        </div>
-        <div className="form-group">
-          <span className="label">Split Type</span>
-          <div className="split-type-toggle">
-            {(['equal', 'manual'] as SplitType[]).map(t => (
-              <button key={t} type="button" onClick={() => { setSplitType(t); setManualError(''); }}
-                className={`split-type-btn ${splitType === t ? 'active' : ''}`}
-                aria-pressed={splitType === t}>
-                {t === 'equal' ? 'Equal Split' : 'Manual Split'}
-              </button>
-            ))}
           </div>
+        )}
+
+        {showScannerSetup && (
+          <div className="mt-2">
+            <ScannerSettingsForm
+              compact
+              onSaved={config => {
+                setShowScannerSetup(false);
+                if (scannableImage && isOnline) {
+                  void runScan(scannableImage, config);
+                }
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="form-group">
+        <label htmlFor="description" className="label">Description</label>
+        <input
+          id="description"
+          type="text"
+          value={description}
+          onChange={e => setDescription(e.target.value)}
+          placeholder="e.g. Dinner at Mario's"
+          className="input"
+          required
+          maxLength={100}
+        />
+      </div>
+
+      <div className="form-group">
+        <label htmlFor="amount" className="label">Total Amount</label>
+        <div className="relative">
+          <input
+            id="amount"
+            type="number"
+            inputMode="decimal"
+            min="0.01"
+            step="0.01"
+            value={amount}
+            onChange={e => setAmount(e.target.value)}
+            placeholder="0.00"
+            className="input font-mono"
+            required
+          />
         </div>
+        {showsReceiptDiff && scannedReceiptTotal !== undefined && (
+          <div className="auto-distribute-bar">
+            <span className="text-xs text-[var(--danger)]">
+              {messages.receipt.differsFromReceipt(scannedReceiptTotal.toFixed(2))}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => syncTotal(scannedReceiptTotal.toFixed(2))}
+            >
+              {messages.receipt.restoreReceiptTotal(scannedReceiptTotal.toFixed(2))}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="form-group">
+        <span className="label">Paid By</span>
+        <div className="flex flex-wrap gap-2 mb-2">
+          {participants.map(p => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => togglePayer(p.id)}
+              className={`participant-toggle ${p.id in payers ? 'active' : ''}`}
+              aria-pressed={p.id in payers}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+        {payerCount > 1 && (
+          <div className="space-y-2">
+            <div className="auto-distribute-bar">
+              <span className="text-xs text-[var(--text-secondary)]">
+                Split <strong className="font-mono">{totalAmount.toFixed(2)}</strong> equally among {payerCount}?
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleEqualizePayers}
+                disabled={totalAmount <= 0}
+              >
+                {messages.receipt.applyButton}
+              </button>
+            </div>
+            {Object.keys(payers).map(id => {
+              const p = participants.find(pp => pp.id === id);
+              if (!p) return null;
+              return (
+                <div key={id} className="flex items-center gap-2">
+                  <span className="w-24 text-sm truncate">{p.name}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={payers[id] ?? ''}
+                    onChange={e => setPayers(prev => ({ ...prev, [id]: e.target.value }))}
+                    placeholder="0.00"
+                    className="input flex-1 font-mono"
+                    aria-label={`Amount paid by ${p.name}`}
+                  />
+                </div>
+              );
+            })}
+            {(() => {
+              const payerTotal = Object.values(payers).reduce((s, v) => s + (parseFloat(v) || 0), 0);
+              const lacking = roundCents(totalAmount - payerTotal);
+              return (
+                <p className="text-xs text-[var(--muted)]">
+                  Payer total: <span className="font-mono">{payerTotal.toFixed(2)}</span> / <span className="font-mono">{totalAmount.toFixed(2)}</span>
+                  {!isMonetaryZero(lacking) && (
+                    <span className="ml-2 font-mono text-[var(--danger)]">
+                      (lacking: {lacking.toFixed(2)})
+                    </span>
+                  )}
+                  {isMonetaryZero(lacking) && (
+                    <span className="ml-2 text-[var(--success-text)]">✓</span>
+                  )}
+                </p>
+              );
+            })()}
+          </div>
+        )}
+      </div>
+
+      <div className="form-group">
+        <span className="label">Split Type</span>
+        <div className="split-type-toggle">
+          {SPLIT_MODES.map(mode => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => {
+                setSplitType(mode);
+                setManualError('');
+                setPercentError('');
+                setItemizedError('');
+              }}
+              className={`split-type-btn ${splitType === mode ? 'active' : ''}`}
+              aria-pressed={splitType === mode}
+            >
+              {messages.receipt.splitTabLabels[mode]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!scanning && unreadableState === 'retained' && splitType !== 'itemized' && (
+        <div
+          className="scanner-notice flex flex-wrap items-center justify-between gap-2"
+          role="status"
+          aria-live="polite"
+        >
+          <p className="text-xs text-[var(--text-secondary)] flex-1 min-w-0">
+            {messages.receipt.retainedTabHint}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSplitType('itemized');
+              setError('');
+            }}
+            className="btn btn-ghost btn-sm flex-shrink-0"
+          >
+            {messages.receipt.retainedSwitchToItemized}
+          </button>
+        </div>
+      )}
+
+      {splitType !== 'itemized' && (
         <div className="form-group">
           <span className="label">Split Among</span>
           <div className="flex flex-wrap gap-2">
             {participants.map(p => (
-              <button key={p.id} type="button"
+              <button
+                key={p.id}
+                type="button"
                 onClick={() => toggleParticipant(p.id)}
                 className={`participant-toggle ${selectedParticipants.length === 0 || selectedParticipants.includes(p.id) ? 'active' : ''}`}
-                aria-pressed={selectedParticipants.length === 0 || selectedParticipants.includes(p.id)}>
+                aria-pressed={selectedParticipants.length === 0 || selectedParticipants.includes(p.id)}
+              >
                 {p.name}
               </button>
             ))}
           </div>
-          <p className="text-xs text-[var(--muted)] mt-1">Leave all selected for equal split among everyone.</p>
+          <p className="text-xs text-[var(--muted)] mt-1">
+            {messages.receipt.splitAmongHint(splitType)}
+          </p>
         </div>
-        {splitType === 'manual' && (
-          <div className="form-group">
-            <div className="flex items-center justify-between">
-              <span className="label">Manual Amounts</span>
-              <span className={`text-xs font-mono ${remaining === 0 ? 'text-[var(--success)]' : remaining < 0 ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
-                Remaining: {remaining.toFixed(2)}
-              </span>
-            </div>
-            <div className="space-y-2">
-              {splitParticipants.map(p => (
-                <div key={p.id} className="flex items-center gap-2">
-                  <span className="w-24 text-sm truncate">{p.name}</span>
-                  <div className="relative flex-1">
-                    <input type="number" min="0" step="0.01"
-                      value={manualAmounts[p.id] ?? ''}
-                      onChange={e => { setManualAmounts(prev => ({ ...prev, [p.id]: e.target.value })); setManualError(''); }}
-                      placeholder="0.00" className="input font-mono" aria-label={`Amount for ${p.name}`} />
-                  </div>
-                </div>
-              ))}
-            </div>
-            {canAutoDistribute && (
-              <div className="auto-distribute-bar">
-                <span className="text-xs text-[var(--text-secondary)]">
-                  Split remaining <strong className="font-mono">{remaining.toFixed(2)}</strong> equally among {splitParticipants.filter(p => !(parseFloat(manualAmounts[p.id] ?? '') > 0)).length} others?
-                </span>
-                <button type="button" onClick={handleAutoDistribute} className="btn btn-ghost btn-sm">
-                  Apply
-                </button>
-              </div>
-            )}
-            {manualError && <p role="alert" className="text-xs text-[var(--danger)] mt-1">{manualError}</p>}
-          </div>
-        )}
+      )}
+
+      {splitType === 'itemized' && (
+        <ItemizedSplitEditor
+          participants={participants}
+          totalAmount={totalAmount}
+          items={receiptItems}
+          tax={receiptTax}
+          taxSplitMode={taxSplitMode}
+          onItemsChange={items => {
+            setReceiptItems(items);
+            setItemizedError('');
+          }}
+          onTaxChange={nextTax => {
+            setReceiptTax(nextTax);
+            setItemizedError('');
+          }}
+          onTaxSplitModeChange={mode => {
+            setTaxSplitMode(mode);
+            setItemizedError('');
+          }}
+          onTotalChange={nextTotal => {
+            syncTotal(nextTotal);
+            setItemizedError('');
+          }}
+          error={itemizedError}
+        />
+      )}
+
+      {splitType === 'manual' && (
         <div className="form-group">
-          <label htmlFor="receipt" className="label">Receipt (optional)</label>
-          <input id="receipt" ref={fileInputRef} type="file" accept="image/*"
-            onChange={handleReceiptChange} className="input text-sm" />
-          {receiptImage && (
-            <div className="mt-2 relative inline-block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={receiptImage} alt="Receipt preview" className="receipt-preview" />
-              <button type="button" onClick={() => { setReceiptImage(undefined); if (fileInputRef.current) fileInputRef.current.value = ''; }}
-                className="icon-btn receipt-remove" aria-label="Remove receipt">✕</button>
+          <div className="flex items-center justify-between">
+            <span className="label">Manual Amounts</span>
+            <span className={`text-xs font-mono ${isMonetaryZero(remaining) ? 'text-[var(--success-text)]' : remaining < 0 ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
+              Remaining: {remaining.toFixed(2)}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {splitParticipants.map(p => (
+              <div key={p.id} className="flex items-center gap-2">
+                <span className="w-24 text-sm truncate">{p.name}</span>
+                <div className="relative flex-1">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={manualAmounts[p.id] ?? ''}
+                    onChange={e => {
+                      setManualAmounts(prev => ({ ...prev, [p.id]: e.target.value }));
+                      setManualError('');
+                    }}
+                    placeholder="0.00"
+                    className="input font-mono"
+                    aria-label={`Amount for ${p.name}`}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          {canAutoDistribute && (
+            <div className="auto-distribute-bar">
+              <span className="text-xs text-[var(--text-secondary)]">
+                Split remaining <strong className="font-mono">{remaining.toFixed(2)}</strong> equally among {splitParticipants.filter(p => !(parseFloat(manualAmounts[p.id] ?? '') > 0)).length} others?
+              </span>
+              <button type="button" onClick={handleAutoDistribute} className="btn btn-ghost btn-sm">
+                {messages.receipt.applyButton}
+              </button>
             </div>
           )}
+          {manualError && <p role="alert" className="text-xs text-[var(--danger)] mt-1">{manualError}</p>}
         </div>
-        <button type="submit" className="btn btn-primary w-full">{isEditing ? 'Save changes' : 'Add Expense'}</button>
-      </form>
+      )}
+
+      {splitType === 'percentage' && (
+        <PercentageSplitEditor
+          participants={splitParticipants}
+          totalAmount={totalAmount}
+          percentages={percentages}
+          onChange={next => {
+            setPercentages(next);
+            setPercentError('');
+          }}
+          error={percentError}
+        />
+      )}
+
+      <button type="submit" className="btn btn-primary w-full">
+        {isEditing ? 'Save changes' : 'Add Expense'}
+      </button>
+    </form>
   );
 }

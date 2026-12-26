@@ -126,6 +126,82 @@ describe('AppProvider (useApp)', () => {
     ]);
   });
 
+  it('supports adding and updating percentage expenses', () => {
+    const { result } = renderHook(() => useApp(), { wrapper });
+    act(() => result.current.createEvent('Trip'));
+    act(() => result.current.addParticipant('Alice'));
+    act(() => result.current.addParticipant('Bob'));
+    const [alice, bob] = result.current.participants;
+
+    act(() =>
+      result.current.addExpense({
+        description: 'Hotel',
+        amount: 100,
+        paidBy: [{ userId: alice.id, amount: 100 }],
+        splitType: 'percentage',
+        percentages: { [alice.id]: 60, [bob.id]: 40 },
+        participantIds: [alice.id, bob.id],
+      })
+    );
+
+    const added = result.current.expenses[0];
+    expect(added.splitPercentages).toEqual({ [alice.id]: 60, [bob.id]: 40 });
+    expect(added.splits).toEqual([
+      { userId: alice.id, amount: 60 },
+      { userId: bob.id, amount: 40 },
+    ]);
+    expect(result.current.debts).toEqual([{ from: bob.id, to: alice.id, amount: 40 }]);
+
+    act(() =>
+      result.current.updateExpense(added.id, {
+        description: 'Hotel',
+        amount: 100,
+        paidBy: [{ userId: alice.id, amount: 100 }],
+        splitType: 'percentage',
+        percentages: { [alice.id]: 25, [bob.id]: 75 },
+        participantIds: [alice.id, bob.id],
+      })
+    );
+
+    expect(result.current.debts).toEqual([{ from: bob.id, to: alice.id, amount: 75 }]);
+  });
+
+  it('supports adding itemized expenses with proportional tax', () => {
+    const { result } = renderHook(() => useApp(), { wrapper });
+    act(() => result.current.createEvent('Dinner'));
+    act(() => result.current.addParticipant('Alice'));
+    act(() => result.current.addParticipant('Bob'));
+    const [alice, bob] = result.current.participants;
+
+    const breakdown = {
+      items: [
+        { id: 'i1', name: 'Steak', amount: 30, assignedTo: [alice.id] },
+        { id: 'i2', name: 'Salad', amount: 10, assignedTo: [bob.id] },
+      ],
+      tax: 4,
+      taxSplitMode: 'proportional' as const,
+      receiptTotal: 44,
+    };
+
+    act(() =>
+      result.current.addExpense({
+        description: 'Bistro',
+        amount: 44,
+        paidBy: [{ userId: alice.id, amount: 44 }],
+        splitType: 'itemized',
+        receiptBreakdown: breakdown,
+        participantIds: [alice.id, bob.id],
+      })
+    );
+
+    expect(result.current.expenses[0].receiptBreakdown).toEqual(breakdown);
+    expect(result.current.expenses[0].splits).toEqual([
+      { userId: alice.id, amount: 33 },
+      { userId: bob.id, amount: 11 },
+    ]);
+    expect(result.current.debts).toEqual([{ from: bob.id, to: alice.id, amount: 11 }]);
+  });
+
   it('removeExpense deletes the expense', () => {
     const { result } = renderHook(() => useApp(), { wrapper });
     act(() => result.current.createEvent('Trip'));
