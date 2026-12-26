@@ -117,4 +117,42 @@ describe('messages', () => {
       expect(container.textContent).toContain('15.00');
     });
   });
+
+  describe('receipt and split messages', () => {
+    it('maps split types to readable labels', () => {
+      expect(messages.expenses.splitTypeLabel('equal')).toBe('Equal');
+      expect(messages.expenses.splitTypeLabel('manual')).toBe('Manual');
+      expect(messages.expenses.splitTypeLabel('percentage')).toBe('Percentage');
+      expect(messages.expenses.splitTypeLabel('itemized')).toBe('By item');
+    });
+
+    it('pluralizes itemsSummary for 0, 1, and multiple items', () => {
+      expect(messages.expenses.itemsSummary(0, '0.00')).toBe('0 items · Tax & fees: 0.00');
+      expect(messages.expenses.itemsSummary(1, '2.00')).toBe('1 item · Tax & fees: 2.00');
+      expect(messages.expenses.itemsSummary(3, '4.50')).toBe('3 items · Tax & fees: 4.50');
+    });
+
+    it('pluralizes scannedSummary and unassignedItems errors', () => {
+      expect(messages.receipt.scannedSummary(0, '0.00', '0.00')).toContain('0 items');
+      expect(messages.receipt.scannedSummary(1, '1.00', '11.00')).toContain('1 item');
+      expect(messages.receipt.scannedSummary(4, '2.00', '22.00')).toContain('4 items');
+
+      expect(messages.receipt.errors.unassignedItems(1)).toContain('1 unassigned item');
+      expect(messages.receipt.errors.unassignedItems(2)).toContain('2 unassigned items');
+      expect(messages.receipt.percentAutoPrompt('50.00', 1)).toContain('1 other');
+      expect(messages.receipt.percentAutoPrompt('50.00', 2)).toContain('2 others');
+      expect(messages.receipt.applyButton).toBe('Apply');
+      expect(messages.receipt.splitAmongHint('equal')).toContain('equally');
+      expect(messages.receipt.splitAmongHint('manual')).not.toContain('equally');
+      expect(messages.participants.removeBlockedExclusiveItemHint).toContain('receipt items');
+      expect(messages.participants.removeBlockedSolePercentageHint).toContain('percentage');
+      expect(messages.pwa.installButton).toBe('Install');
+      expect(messages.scanner.apiKeyRequiredNotice).toContain('OpenAI or Google Gemini API key');
+      expect(messages.scanner.errors.unreadableReceipt).toContain('No data could be extracted');
+      expect(messages.receipt.unreadableNotice).toContain('No data could be extracted');
+      expect(messages.receipt.recaptureButton).toBe('Recapture');
+      expect(messages.receipt.deleteImageButton).toBe('Delete image');
+      expect(messages.receipt.retainImageButton).toBe('Retain image');
+    });
+  });
 });

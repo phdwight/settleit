@@ -6,8 +6,18 @@
  * locale-aware loader (e.g. `formatjs`, `i18next`) without touching call sites.
  */
 
+import type { SplitType, VisionProvider } from './types';
+import type { ReceiptScanErrorCode } from './ReceiptScannerService';
+
 const plural = (count: number, singular: string, pluralForm?: string) =>
   count === 1 ? singular : pluralForm ?? `${singular}s`;
+
+const splitTypeLabels: Record<SplitType, string> = {
+  equal: 'Equal',
+  manual: 'Manual',
+  percentage: 'Percentage',
+  itemized: 'By item',
+};
 
 export const messages = {
   confirmDialog: {
@@ -44,6 +54,14 @@ export const messages = {
       'This participant has paid for one or more expenses. Delete or reassign those expenses first.',
     removeBlockedHint:
       'Remove disabled: this participant has paid for one or more expenses. Delete or reassign those expenses first.',
+    removeBlockedExclusiveItemTooltip:
+      'This participant is the only person assigned to one or more receipt items. Edit or delete those expenses first.',
+    removeBlockedExclusiveItemHint:
+      'Remove disabled: this participant is the only person assigned to one or more receipt items. Edit or delete those expenses first.',
+    removeBlockedSolePercentageTooltip:
+      'This participant holds the only remaining percentage share on an expense. Edit or delete those expenses first.',
+    removeBlockedSolePercentageHint:
+      'Remove disabled: this participant holds the only remaining percentage share on an expense. Edit or delete those expenses first.',
   },
 
   expenses: {
@@ -56,6 +74,183 @@ export const messages = {
         settlement summary. This action cannot be undone.
       </>
     ),
+    splitTypeLabel: (type: SplitType) => splitTypeLabels[type] ?? splitTypeLabels.manual,
+    itemsSummary: (count: number, tax: string) =>
+      `${count} ${plural(count, 'item')} · Tax & fees: ${tax}`,
+    taxLineLabel: 'Tax & fees',
+    unassignedLabel: 'Unassigned',
+  },
+
+  receipt: {
+    uploadLabel: 'Receipt (optional)',
+    scanButton: 'Scan receipt',
+    rescanButton: 'Re-scan',
+    cancelScanButton: 'Cancel scan',
+    removeReceiptAria: 'Remove receipt',
+    applyButton: 'Apply',
+    unknownParticipant: 'Unknown',
+    splitAmongHint: (type: SplitType) =>
+      type === 'equal'
+        ? 'Leave all selected to split equally among everyone.'
+        : 'Select everyone included in this split.',
+    scanning: (providerName: string) => `Reading receipt with ${providerName}…`,
+    scanCanceled: 'Receipt scan canceled.',
+    scannedSummary: (itemCount: number, tax: string, total: string) =>
+      `Found ${itemCount} ${plural(itemCount, 'item')}, tax ${tax}, total ${total}. Review and assign items below.`,
+    unreadableNotice:
+      'No data could be extracted from this receipt. The image may be blurry, cut off, or unreadable. Choose what to do with it:',
+    recaptureButton: 'Recapture',
+    deleteImageButton: 'Delete image',
+    retainImageButton: 'Retain image',
+    retainedManualNotice:
+      'Image retained. Manually enter the items and prices from this receipt below.',
+    retainedTabHint:
+      'You retained an unreadable receipt image. Switch to By item to manually enter its items, or remove or recapture the image.',
+    retainedSwitchToItemized: 'Switch to By item',
+    differsFromReceipt: (scannedTotal: string) =>
+      `Differs from scanned receipt total (${scannedTotal}).`,
+    restoreReceiptTotal: (scannedTotal: string) => `Use ${scannedTotal}`,
+    splitTabLabels: {
+      equal: 'Equal',
+      itemized: 'By item',
+      manual: 'Amount',
+      percentage: 'Percent',
+    } as Record<SplitType, string>,
+    itemsHeading: 'Receipt items',
+    addItemButton: 'Add item',
+    itemNameLabel: (index: number) => `Item ${index} name`,
+    itemNamePlaceholder: 'Item name',
+    itemPriceLabel: (index: number) => `Item ${index} price`,
+    itemPricePlaceholder: '0.00',
+    removeItemAria: (name: string) => `Remove item ${name || 'entry'}`,
+    assignToLabel: 'Split between',
+    assignAllButton: 'All',
+    unassignedItemWarning: 'Assign at least one person',
+    noItemsYet: 'No items yet. Scan a receipt above or add items manually.',
+    taxLabel: 'Tax & fees',
+    taxHint: 'Include VAT, service charge, tip, or fees not inside item prices.',
+    taxSplitLegend: 'Tax & fees split',
+    taxSplitProportional: 'Proportional',
+    taxSplitProportionalHint: 'Weighted by each person’s item subtotal.',
+    taxSplitEqual: 'Equal',
+    taxSplitEqualHint: 'Split evenly among everyone with an assigned item.',
+    reconciliationHeading: 'Receipt check',
+    itemsSubtotalLabel: 'Items subtotal',
+    computedVsTotalLabel: 'Items + tax',
+    targetTotalLabel: 'Expense total',
+    differenceLabel: 'Difference',
+    matchesTotal: 'Matches expense total',
+    negativeTaxWarning: 'Tax & fees cannot be negative',
+    addDiffToTax: (diff: string) => `Add ${diff} to tax`,
+    addDiffAsItem: (diff: string) => `Add ${diff} item`,
+    addDiffAsDiscount: (diff: string) => `Add ${diff} discount`,
+    updateTotalToComputed: (computed: string) => `Set total to ${computed}`,
+    diffItemName: 'Unlisted charge',
+    discountItemName: 'Discount',
+    splitPreviewHeading: 'Split preview',
+    splitPreviewTotal: (sum: string, target: string) => `Split total: ${sum} / ${target}`,
+    percentagesHeading: 'Percentages',
+    remainingPercent: (remaining: string) => `Remaining: ${remaining}%`,
+    matchesPercent: '100% allocated',
+    percentForAria: (name: string) => `Percentage for ${name}`,
+    percentAutoPrompt: (remaining: string, count: number) =>
+      `Split remaining ${remaining}% equally among ${count} ${plural(count, 'other')}?`,
+    splitEquallyPercent: 'Split equally',
+    errors: {
+      unreadableUnresolved:
+        'No data was extracted from the uploaded receipt. Choose Recapture, Delete image, or Retain image before saving.',
+      retainedRequiresItems:
+        'Because you retained an unreadable receipt image, switch to By item and manually enter its items (or delete/recapture the image).',
+      retainedNoItems: 'Enter the items from the retained receipt image before saving.',
+      missingItemNames: 'Enter a name for each receipt item before saving.',
+      imageLoadFailed: 'Failed to process receipt image.',
+      noItems: 'Add at least one receipt item before saving.',
+      noAssignees: 'Assign at least one item to a participant before saving.',
+      negativeTax: 'Tax & fees cannot be negative. Add discounts as a negative item instead.',
+      unassignedItems: (count: number) =>
+        `Assign every non-zero item to at least one person (${count} unassigned ${plural(count, 'item')}).`,
+      totalMismatch: (computed: string, target: string) =>
+        `Items + tax (${computed}) must equal the expense total (${target}).`,
+      negativePersonShare:
+        'A participant’s item subtotal cannot be negative. Check any discount assignments.',
+      percentMismatch: (sum: string) =>
+        `Percentages total ${sum}% and must equal 100%.`,
+      percentNegative: 'Percentages cannot be negative.',
+      manualMismatch: (sum: string, target: string) =>
+        `Manual amounts total ${sum} but expense is ${target}. They must match.`,
+      payerMismatch: (sum: string, target: string) =>
+        `Payer amounts total ${sum} but expense is ${target}. They must match.`,
+    },
+  },
+
+  scanner: {
+    menuLabel: 'Receipt scanner (AI)',
+    statusConfigured: 'Configured',
+    statusNotSet: 'Not set',
+    sheetTitle: 'AI Receipt Scanner',
+    providerLegend: 'AI Provider',
+    providerNames: {
+      gemini: 'Google Gemini',
+      openai: 'OpenAI',
+    } as Record<VisionProvider, string>,
+    apiKeyLabel: 'API key',
+    apiKeyPlaceholder: (providerName: string) => `Enter ${providerName} API key`,
+    showKey: 'Show key',
+    hideKey: 'Hide key',
+    modelLabel: 'Model',
+    modelHint: 'Leave default or enter any vision-capable model ID.',
+    privacyNote:
+      'Your API key is stored only in this browser (localStorage) and is never included in event exports. Uploaded receipt images are sent directly to your chosen provider.',
+    saveButton: 'Save scanner settings',
+    removeButton: 'Remove key',
+    savedStatus: 'Scanner settings saved locally.',
+    clearedStatus: 'API key removed from this device.',
+    missingKeyError: 'Please enter an API key.',
+    apiKeyRequiredNotice:
+      'To use receipt upload and automatic scanning, enter your OpenAI or Google Gemini API key.',
+    setupApiKeyButton: 'Enter API key',
+    inlinePrompt:
+      'Enter your OpenAI or Google Gemini API key below to scan this receipt and extract its total, items, and tax.',
+    setupCta: 'Set up scanner',
+    hideSetup: 'Hide setup',
+    changeKeyCta: 'Scanner settings',
+    errors: {
+      noApiKey: 'Add an API key in Scanner settings to scan receipts.',
+      invalidKey: 'API key was rejected. Double-check your key in Scanner settings.',
+      modelNotFound: 'Configured model was not found. Update the model name in Scanner settings.',
+      rateLimited: 'Rate limit or quota reached for this API key. Try again shortly.',
+      networkError: 'Could not reach the AI provider. Check your connection or CORS/network settings.',
+      invalidResponse: 'The AI response could not be parsed. Try again or enter items manually.',
+      unreadableReceipt: 'No data could be extracted from this receipt image.',
+      invalidImage: 'Could not read the uploaded image data.',
+      aborted: 'Receipt scan canceled.',
+      apiError: 'The AI provider returned an error. Try again or enter items manually.',
+    } as Record<ReceiptScanErrorCode, string>,
+  },
+
+  more: {
+    clearTitle: 'Clear all data?',
+    clearConfirm: 'Clear everything',
+    clearBody: (
+      <p>
+        This permanently deletes all events, participants, expenses, receipts, and
+        saved AI scanner settings/API keys on this device. This cannot be undone.
+      </p>
+    ),
+  },
+
+  pwa: {
+    installBannerAria: 'Install Settle.It',
+    installMessage: 'Install Settle.It for fast offline access.',
+    installIosMessage: 'Install Settle.It: tap Share, then "Add to Home Screen".',
+    installButton: 'Install',
+    dismissInstallAria: 'Dismiss install prompt',
+    updateAvailable: 'A new version of Settle.It is available.',
+    updateButton: 'Update',
+    dismissUpdateAria: 'Dismiss update notice',
+    offlineMessage:
+      'Offline mode — expenses and settlements work locally; AI receipt scanning needs internet.',
+    offlineScanHint: 'You are offline. Connect to the internet to scan receipts with AI.',
   },
 
   summary: {

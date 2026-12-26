@@ -8,7 +8,44 @@ export interface SplitDetail {
   amount: number;
 }
 
-export type SplitType = 'equal' | 'manual';
+export type SplitType = 'equal' | 'manual' | 'percentage' | 'itemized';
+
+export type TaxSplitMode = 'proportional' | 'equal';
+
+export interface ReceiptItem {
+  id: string;
+  name: string;
+  amount: number;        // total line price (negative allowed for discounts)
+  assignedTo: string[];  // participant userIds sharing this item
+}
+
+export interface ReceiptBreakdown {
+  items: ReceiptItem[];
+  tax: number;
+  taxSplitMode: TaxSplitMode;
+  receiptTotal: number;
+  scannedTotal?: number;
+}
+
+export interface ParsedReceipt {
+  merchant?: string;
+  items: { name: string; amount: number }[];
+  tax: number;
+  total: number;
+}
+
+export type VisionProvider = 'gemini' | 'openai';
+
+export interface ReceiptScannerConfig {
+  provider: VisionProvider;
+  apiKey: string;
+  model: string;
+}
+
+export interface SplitOptions {
+  percentages?: Record<string, number>;
+  receiptBreakdown?: ReceiptBreakdown;
+}
 
 export interface PayerDetail {
   userId: string;
@@ -23,6 +60,8 @@ export interface Expense {
   splitType: SplitType;
   splits: SplitDetail[]; // computed splits
   receiptImage?: string; // base64 data URL (downscaled)
+  receiptBreakdown?: ReceiptBreakdown;
+  splitPercentages?: Record<string, number>;
   createdAt: number;
 }
 
@@ -64,7 +103,17 @@ export interface EventData {
 // Dependency Inversion: SplitStrategy interface
 export interface SplitStrategy {
   readonly type: SplitType;
-  calculate(totalAmount: number, participantIds: string[], manualAmounts?: Record<string, number>): SplitDetail[];
+  calculate(
+    totalAmount: number,
+    participantIds: string[],
+    manualAmounts?: Record<string, number>,
+    options?: SplitOptions
+  ): SplitDetail[];
+}
+
+// Dependency Inversion: Receipt scanner interface
+export interface IReceiptScanner {
+  scan(imageDataUrl: string, config: ReceiptScannerConfig, signal?: AbortSignal): Promise<ParsedReceipt>;
 }
 
 // Dependency Inversion: Storage interface

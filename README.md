@@ -48,8 +48,12 @@ works offline as an installable PWA.
   each with its own participants and expenses.
 - **Multi-payer expenses** — a single expense can be split across several
   payers, each contributing their own amount.
-- **Flexible splitting** — divide an expense equally or enter manual
-  per-person amounts.
+- **Flexible splitting** — divide an expense equally, by receipt item (with
+  proportional or equal tax splitting), by manual per-person amounts, or by
+  percentage — always reconciling to the exact cent.
+- **AI receipt scanning (BYOK)** — upload a receipt and use your own Google
+  Gemini or OpenAI API key to extract the merchant, line items, tax, and total;
+  review, assign items, and reconcile directly in the expense form.
 - **Debt simplification** — nets everyone's balances and emits the smallest
   practical number of payback transactions instead of a web of IOUs.
 - **Record settlements** — when someone pays their share back, tap **Settle
@@ -59,8 +63,10 @@ works offline as an installable PWA.
   any expense; it travels with the exported data.
 - **Export / import** — back up or share an event as a self-contained JSON
   file, then import it on another device.
-- **Offline-first PWA** — a service worker caches the app shell so it loads
-  and runs without a network connection; installable to the home screen.
+- **Offline-first PWA** — a service worker precaches the app shell and static
+  bundles for offline launch, prompts cleanly when an update is ready, shows an
+  offline indicator, and supports installation (including maskable icons and iOS
+  Add-to-Home-Screen guidance).
 - **Light / dark / system theme** and a mobile-first, accessible UI.
 - **Safe destructive actions** — deleting an event or removing a participant
   shows exactly what will be lost before you confirm.
@@ -79,8 +85,9 @@ change hands to settle it?"
 ## How it works
 
 1. **Create an event** and add its **participants**.
-2. **Log expenses**, choosing who paid (one or more payers) and how the cost
-   is split (equal or manual).
+2. **Log expenses**, optionally uploading a receipt to auto-extract items, tax,
+   and total (via your Gemini or OpenAI API key), then choosing who paid and how
+   the cost is split (equal, by item, amount, or percentage).
 3. The app computes each person's **net balance** (paid − owed) and runs a
    greedy **debt simplifier** to produce a short list of settlement
    transactions.
@@ -178,9 +185,9 @@ Escape to cancel, click-outside to dismiss).
 
 ## Internationalization
 
-All confirmation-flow strings live in
-[src/lib/messages.tsx](src/lib/messages.tsx), grouped by feature
-(`confirmDialog`, `events`, `participants`). Values that need variables
+All user-facing copy for confirmations, participants, expenses, receipts, split
+modes, scanner settings, settlements, and PWA prompts lives in
+[src/lib/messages.tsx](src/lib/messages.tsx). Values that need variables
 (names, counts) are exposed as functions, and a `plural()` helper handles
 English plural forms.
 
@@ -213,6 +220,10 @@ no account, and no analytics. Concretely:
 - App state (events, participants, expenses, receipts) lives under the
   `settleit_state` key in `localStorage`; theme and per-event panel state use
   their own keys.
+- Optional AI receipt scanning stores your Gemini or OpenAI API key and model
+  choice under a separate `settleit_scanner_config` key in `localStorage`,
+  which is **never included** in exported event JSON. When you scan a receipt,
+  the image is sent directly from your browser to the provider you chose.
 - Receipt images are downscaled and embedded as base64 in the exported data,
   so an exported event is fully self-contained.
 - **Back up or move data** with **More → Export this event** (JSON), and
@@ -247,67 +258,9 @@ directory as static files.
 - **Debt simplification is greedy**, not the (NP-hard) globally minimal set —
   deterministic and usually optimal for realistic group sizes.
 - **English only** for now, though all copy is centralized and i18n-ready.
-- **Split modes**: equal and manual today; percentage / shares / by-item are
-  natural future strategies.
-
-## Contributing
-
-Issues and pull requests are welcome. Before opening a PR:
-
-- Run `npm test` and `npm run lint` — both must pass.
-- Follow the conventions in [handoff.md](handoff.md) (layering rules, one
-  source of truth for state, and routing every user-facing string through
-  [src/lib/messages.tsx](src/lib/messages.tsx)).
-- Add or update tests for any non-trivial logic.
-
-## License
-
-Licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) for details.
-
-## Data & privacy
-
-Settleit stores everything **locally in your browser** — there is no backend,
-no account, and no analytics. Concretely:
-
-- App state (events, participants, expenses, receipts) lives under the
-  `settleit_state` key in `localStorage`; theme and per-event panel state use
-  their own keys.
-- Receipt images are downscaled and embedded as base64 in the exported data,
-  so an exported event is fully self-contained.
-- **Back up or move data** with **More → Export this event** (JSON), and
-  restore it with **Import event** on any device.
-- **Clear everything** with **More → Clear all data**, which also drops the
-  cache and unregisters the service worker.
-
-Because data is device-local, it is **not synced across devices or browsers** —
-use export/import to move it.
-
-## Deployment
-
-The app is a fully static export (`output: 'export'`), so it can be served
-from any static host. This repo ships to **GitHub Pages** via GitHub Actions:
-
-- Pushing to `main` runs
-  [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which builds,
-  exports to `./out`, and publishes to Pages.
-- Under GitHub Actions the build sets `basePath` / `assetPrefix` to
-  `/settleit` (see [next.config.ts](next.config.ts)); local builds serve
-  from `/`.
-
-To deploy elsewhere, run `npm run build` and serve the generated `out/`
-directory as static files.
-
-## Known limitations & roadmap
-
-- **No cross-device sync.** Data is local to one browser; use export/import to
-  move it.
-- **`localStorage` limits.** Events with many receipt images can approach
-  browser storage quotas; saves fail silently if the quota is exceeded.
-- **Debt simplification is greedy**, not the (NP-hard) globally minimal set —
-  deterministic and usually optimal for realistic group sizes.
-- **English only** for now, though all copy is centralized and i18n-ready.
-- **Split modes**: equal and manual today; percentage / shares / by-item are
-  natural future strategies.
+- **Split modes**: equal, by item (with proportional or equal tax), manual
+  amount, and percentage are all supported. Receipt scanning requires an
+  internet connection and your own Gemini or OpenAI API key.
 
 ## Contributing
 

@@ -264,6 +264,112 @@ describe('AppContext reducer', () => {
       const next = reducer(state, { type: 'REMOVE_PARTICIPANT', payload: 'u2' });
       expect(next.events[0].payments).toEqual([]);
     });
+
+    it('renormalizes percentage splits to 100% when a non-sole participant is removed', () => {
+      const expense: Expense = {
+        id: 'exp-pct',
+        description: 'Dinner',
+        amount: 100,
+        paidBy: [{ userId: 'u1', amount: 100 }],
+        splitType: 'percentage',
+        splits: [
+          { userId: 'u1', amount: 50 },
+          { userId: 'u2', amount: 30 },
+          { userId: 'u3', amount: 20 },
+        ],
+        splitPercentages: { u1: 50, u2: 30, u3: 20 },
+        createdAt: 2000,
+      };
+      const state: AppState = {
+        events: [makeEvent({
+          participants: [
+            { id: 'u1', name: 'Alice' },
+            { id: 'u2', name: 'Bob' },
+            { id: 'u3', name: 'Carol' },
+          ],
+          expenses: [expense],
+        })],
+        activeEventId: 'evt-1',
+      };
+      const next = reducer(state, { type: 'REMOVE_PARTICIPANT', payload: 'u2' });
+      const updated = next.events[0].expenses[0];
+      expect(updated.splitPercentages).toEqual({ u1: 71.43, u3: 28.57 });
+      expect(updated.splits).toEqual([
+        { userId: 'u1', amount: 71.43 },
+        { userId: 'u3', amount: 28.57 },
+      ]);
+      expect(updated.splits.reduce((s, sp) => s + sp.amount, 0)).toBeCloseTo(100, 2);
+    });
+
+    it('recalculates shared itemized splits when a non-exclusive participant is removed', () => {
+      const expense: Expense = {
+        id: 'exp-item',
+        description: 'Cafe',
+        amount: 22,
+        paidBy: [{ userId: 'u1', amount: 22 }],
+        splitType: 'itemized',
+        splits: [
+          { userId: 'u1', amount: 11 },
+          { userId: 'u2', amount: 11 },
+        ],
+        receiptBreakdown: {
+          items: [
+            { id: 'i1', name: 'Latte', amount: 20, assignedTo: ['u1', 'u2'] },
+          ],
+          tax: 2,
+          taxSplitMode: 'proportional',
+          receiptTotal: 22,
+        },
+        createdAt: 2000,
+      };
+      const state: AppState = {
+        events: [makeEvent({
+          participants: [{ id: 'u1', name: 'Alice' }, { id: 'u2', name: 'Bob' }],
+          expenses: [expense],
+        })],
+        activeEventId: 'evt-1',
+      };
+      const next = reducer(state, { type: 'REMOVE_PARTICIPANT', payload: 'u2' });
+      const updated = next.events[0].expenses[0];
+      expect(updated.splits).toEqual([{ userId: 'u1', amount: 22 }]);
+      expect(updated.receiptBreakdown?.items).toEqual([
+        { id: 'i1', name: 'Latte', amount: 20, assignedTo: ['u1'] },
+      ]);
+    });
+
+    it('blocks removing a participant who exclusively owns a non-zero itemized item', () => {
+      const expense: Expense = {
+        id: 'exp-item-excl',
+        description: 'Cafe',
+        amount: 22,
+        paidBy: [{ userId: 'u1', amount: 22 }],
+        splitType: 'itemized',
+        splits: [
+          { userId: 'u1', amount: 11 },
+          { userId: 'u2', amount: 11 },
+        ],
+        receiptBreakdown: {
+          items: [
+            { id: 'i1', name: 'Latte', amount: 10, assignedTo: ['u1', 'u2'] },
+            { id: 'i2', name: 'Muffin', amount: 10, assignedTo: ['u2'] },
+          ],
+          tax: 2,
+          taxSplitMode: 'proportional',
+          receiptTotal: 22,
+        },
+        createdAt: 2000,
+      };
+      const state: AppState = {
+        events: [makeEvent({
+          participants: [{ id: 'u1', name: 'Alice' }, { id: 'u2', name: 'Bob' }],
+          expenses: [expense],
+        })],
+        activeEventId: 'evt-1',
+      };
+      const next = reducer(state, { type: 'REMOVE_PARTICIPANT', payload: 'u2' });
+      expect(next.events[0].participants).toHaveLength(2);
+      expect(next.events[0].expenses[0]).toEqual(expense);
+    });
   });
 
   describe('RESET', () => {

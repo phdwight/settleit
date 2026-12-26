@@ -1,0 +1,302 @@
+import {
+  ReceiptScanError,
+  ReceiptScannerService,
+  normalizeParsedReceipt,
+  parseDataUrl,
+} from '@/lib/ReceiptScannerService';
+
+const SAMPLE_IMAGE = 'data:image/jpeg;base64,aGVsbG8=';
+
+function mockResponse(status: number, body: unknown): Response {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => text,
+    json: async () => JSON.parse(text),
+  } as Response;
+}
+
+describe('ReceiptScannerService', () => {
+  describe('parseDataUrl', () => {
+    it('extracts mimeType and base64 payload', () => {
+      expect(parseDataUrl(SAMPLE_IMAGE)).toEqual({
+        mimeType: 'image/jpeg',
+        base64: 'aGVsbG8=',
+      });
+    });
+
+    it('throws ReceiptScanError for malformed data URLs', () => {
+      expect(() => parseDataUrl('https://example.com/r.jpg')).toThrow(ReceiptScanError);
+    });
+  });
+
+  describe('normalizeParsedReceipt', () => {
+    it('rounds amounts and drops malformed items', () => {
+      const result = normalizeParsedReceipt({
+        merchant: '  Mario Diner  ',
+        items: [
+          { name: 'Burger', amount: 12.345 },
+          { name: '', amount: 5 },
+          { name: 'Bad', amount: 'nope' },
+          { name: 'Discount', amount: -2 },
+        ],
+        tax: 1.234,
+        total: 11.58,
+      });
+      expect(result).toEqual({
+        merchant: 'Mario Diner',
+        items: [
+          { name: 'Burger', amount: 12.35 },
+          { name: 'Discount', amount: -2 },
+        ],
+        tax: 1.23,
+        total: 11.58,
+      });
+    });
+
+    it('zeroes tax on VAT-inclusive receipts where items already equal total', () => {
+      const result = normalizeParsedReceipt({
+        merchant: 'Cafe Manila',
+        items: [
+          { name: 'Latte', amount: 180 },
+          { name: 'Pasta', amount: 320 },
+        ],
+        tax: 53.57,
+        total: 500,
+      });
+      expect(result.tax).toBe(0);
+      expect(result.total).toBe(500);
+    });
+
+    it('falls back total to items + tax when total is missing or zero', () => {
+      const result = normalizeParsedReceipt({
+        items: [{ name: 'Tea', amount: 4.5 }],
+        tax: 0.45,
+        total: 0,
+      });
+      expect(result.total).toBe(4.95);
+    });
+  });
+
+  describe('scan (Gemini)', () => {
+    it('sends generateContent request with x-goog-api-key and skips thought parts', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: 'thinking...', thought: true },
+                  {
+                    text: '```json\n{"merchant":"Bistro","items":[{"name":"Soup","amount":8.5}],"tax":0.85,"total":9.35}\n```',
+                  },
+                ],
+              },
+            },
+          ],
+        })
+      );
+
+      const service = new ReceiptScannerService(fetchMock);
+      const parsed = await service.scan(SAMPLE_IMAGE, {
+        provider: 'gemini',
+        apiKey: 'AIza-123',
+        model: 'gemini-3.6-flash',
+      });
+
+      expect(parsed).toEqual({
+        merchant: 'Bistro',
+        items: [{ name: 'Soup', amount: 8.5 }],
+        tax: 0.85,
+        total: 9.35,
+      });
+
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent'
+      );
+      expect(init.headers['x-goog-api-key']).toBe('AIza-123');
+      const sentBody = JSON.parse(init.body);
+      expect(sentBody.contents[0].parts[1].inlineData).toEqual({
+        mimeType: 'image/jpeg',
+        data: 'aGVsbG8=',
+      });
+    });
+
+    it('strips leading models/ prefix from model ID', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: JSON.stringify({ merchant: 'Deli', items: [{ name: 'Sub', amount: 10 }], tax: 0, total: 10 }) },
+                ],
+              },
+            },
+          ],
+        })
+      );
+
+      const service = new ReceiptScannerService(fetchMock);
+      await service.scan(SAMPLE_IMAGE, {
+        provider: 'gemini',
+        apiKey: 'AIza-123',
+        model: 'models/gemini-3.6-flash',
+      });
+
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent'
+      );
+    });
+  });
+
+  describe('scan (OpenAI)', () => {
+    it('sends chat/completions request with Bearer header and json_schema', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, {
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  merchant: 'Taco Spot',
+                  items: [{ name: 'Tacos', amount: 14 }],
+                  tax: 1.4,
+                  total: 15.4,
+                }),
+              },
+            },
+          ],
+        })
+      );
+
+      const service = new ReceiptScannerService(fetchMock);
+      const parsed = await service.scan(SAMPLE_IMAGE, {
+        provider: 'openai',
+        apiKey: 'sk-test',
+        model: 'gpt-4o-mini',
+      });
+
+      expect(parsed).toEqual({
+        merchant: 'Taco Spot',
+        items: [{ name: 'Tacos', amount: 14 }],
+        tax: 1.4,
+        total: 15.4,
+      });
+
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://api.openai.com/v1/chat/completions');
+      expect(init.headers.Authorization).toBe('Bearer sk-test');
+      const sentBody = JSON.parse(init.body);
+      expect(sentBody.model).toBe('gpt-4o-mini');
+      expect(sentBody.response_format.type).toBe('json_schema');
+    });
+  });
+
+  describe('error handling', () => {
+    it('throws noApiKey when API key is blank', async () => {
+      const service = new ReceiptScannerService(jest.fn());
+      await expect(
+        service.scan(SAMPLE_IMAGE, { provider: 'gemini', apiKey: '  ', model: '' })
+      ).rejects.toMatchObject({ code: 'noApiKey' });
+    });
+
+    it('rejects empty or zero-amount unreadable receipts with unreadableReceipt and clamps negative tax', () => {
+      try {
+        normalizeParsedReceipt({ merchant: '', items: [], tax: 0, total: 0 });
+        throw new Error('Expected unreadableReceipt error');
+      } catch (err) {
+        expect(err).toBeInstanceOf(ReceiptScanError);
+        expect((err as ReceiptScanError).code).toBe('unreadableReceipt');
+      }
+
+      try {
+        normalizeParsedReceipt({
+          items: [{ name: 'Unreadable', amount: 0 }],
+          tax: 0,
+          total: 0,
+        });
+        throw new Error('Expected unreadableReceipt error');
+      } catch (err) {
+        expect(err).toBeInstanceOf(ReceiptScanError);
+        expect((err as ReceiptScanError).code).toBe('unreadableReceipt');
+      }
+
+      expect(
+        normalizeParsedReceipt({
+          items: [{ name: 'Tea', amount: 5 }],
+          tax: -2,
+          total: 5,
+        })
+      ).toEqual({
+        merchant: undefined,
+        items: [{ name: 'Tea', amount: 5 }],
+        tax: 0,
+        total: 5,
+      });
+    });
+
+    it('maps HTTP 400 API_KEY_INVALID, 401/403, 404, 429 to specific error codes', async () => {
+      const run = async (status: number, body: unknown = { error: { message: 'boom' } }) => {
+        const service = new ReceiptScannerService(
+          jest.fn().mockResolvedValue(mockResponse(status, body))
+        );
+        return service
+          .scan(SAMPLE_IMAGE, { provider: 'openai', apiKey: 'sk-x', model: 'gpt-4o-mini' })
+          .catch((e: ReceiptScanError) => e.code);
+      };
+      expect(
+        await run(400, {
+          error: {
+            message: 'API key not valid.',
+            details: [{ reason: 'API_KEY_INVALID' }],
+          },
+        })
+      ).toBe('invalidKey');
+      expect(await run(401)).toBe('invalidKey');
+      expect(await run(403)).toBe('invalidKey');
+      expect(await run(404)).toBe('modelNotFound');
+      expect(await run(429)).toBe('rateLimited');
+      expect(await run(500)).toBe('apiError');
+    });
+
+    it('maps non-JSON HTTP 200 responses to invalidResponse', async () => {
+      const service = new ReceiptScannerService(
+        jest.fn().mockResolvedValue(mockResponse(200, '<html>captive portal</html>'))
+      );
+      await expect(
+        service.scan(SAMPLE_IMAGE, { provider: 'gemini', apiKey: 'k', model: 'm' })
+      ).rejects.toMatchObject({ code: 'invalidResponse' });
+    });
+
+    it('maps network errors, AbortError, and aborted signals', async () => {
+      const netService = new ReceiptScannerService(
+        jest.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+      );
+      await expect(
+        netService.scan(SAMPLE_IMAGE, { provider: 'gemini', apiKey: 'k', model: 'm' })
+      ).rejects.toMatchObject({ code: 'networkError' });
+
+      const abortErr = new Error('aborted');
+      abortErr.name = 'AbortError';
+      const abortService = new ReceiptScannerService(jest.fn().mockRejectedValue(abortErr));
+      await expect(
+        abortService.scan(SAMPLE_IMAGE, { provider: 'gemini', apiKey: 'k', model: 'm' })
+      ).rejects.toMatchObject({ code: 'aborted' });
+
+      const controller = new AbortController();
+      controller.abort('custom');
+      const customAbortService = new ReceiptScannerService(
+        jest.fn().mockRejectedValue('custom')
+      );
+      await expect(
+        customAbortService.scan(
+          SAMPLE_IMAGE,
+          { provider: 'gemini', apiKey: 'k', model: 'm' },
+          controller.signal
+        )
+      ).rejects.toMatchObject({ code: 'aborted' });
+    });
+  });
+});

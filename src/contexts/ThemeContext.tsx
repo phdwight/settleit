@@ -4,6 +4,12 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 
 export type Theme = 'light' | 'dark' | 'high-contrast';
 
+const THEME_COLORS: Record<Theme, string> = {
+  light: '#c0392b',
+  dark: '#1e293b',
+  'high-contrast': '#000000',
+};
+
 interface ThemeContextValue {
   theme: Theme;
   setTheme: (theme: Theme) => void;
@@ -27,6 +33,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('settleit_theme', theme);
+    const metas = document.querySelectorAll('meta[name="theme-color"]');
+    if (metas.length > 0) {
+      metas.forEach(meta => meta.setAttribute('content', THEME_COLORS[theme]));
+    }
   }, [theme]);
 
   const setTheme = (t: Theme) => setThemeState(t);

@@ -1,9 +1,70 @@
-import type { Event } from './types';
+import type { Event, Expense, ReceiptBreakdown, ReceiptItem } from './types';
 import { generateId } from './generateId';
+import { roundCents } from './money';
 
 export interface ExportData {
   version: number;
   event: Event;
+}
+
+function sanitizeReceiptBreakdown(raw: unknown): ReceiptBreakdown | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  if (!Array.isArray(rec.items)) return undefined;
+
+  const items: ReceiptItem[] = [];
+  for (const entry of rec.items) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    if (typeof item.amount !== 'number' || !Number.isFinite(item.amount)) continue;
+    const id = typeof item.id === 'string' && item.id.trim() !== '' ? item.id : generateId();
+    const name = typeof item.name === 'string' ? item.name : '';
+    const assignedTo = Array.isArray(item.assignedTo)
+      ? item.assignedTo.filter((userId): userId is string => typeof userId === 'string')
+      : [];
+    items.push({
+      id,
+      name,
+      amount: roundCents(item.amount),
+      assignedTo,
+    });
+  }
+
+  const tax =
+    typeof rec.tax === 'number' && Number.isFinite(rec.tax)
+      ? roundCents(Math.max(0, rec.tax))
+      : 0;
+  const receiptTotal =
+    typeof rec.receiptTotal === 'number' && Number.isFinite(rec.receiptTotal)
+      ? roundCents(rec.receiptTotal)
+      : roundCents(items.reduce((sum, i) => sum + i.amount, 0) + tax);
+  const taxSplitMode = rec.taxSplitMode === 'equal' ? 'equal' : 'proportional';
+  const scannedTotal =
+    typeof rec.scannedTotal === 'number' && Number.isFinite(rec.scannedTotal)
+      ? roundCents(rec.scannedTotal)
+      : undefined;
+
+  return {
+    items,
+    tax,
+    taxSplitMode,
+    receiptTotal,
+    ...(scannedTotal !== undefined ? { scannedTotal } : {}),
+  };
+}
+
+function sanitizeExpense(expense: Expense): Expense {
+  if (!('receiptBreakdown' in expense) || expense.receiptBreakdown === undefined) {
+    return expense;
+  }
+  const sanitized = sanitizeReceiptBreakdown(expense.receiptBreakdown);
+  const next: Expense = { ...expense };
+  if (sanitized) {
+    next.receiptBreakdown = sanitized;
+  } else {
+    delete next.receiptBreakdown;
+  }
+  return next;
 }
 
 export class EventExportService {
@@ -34,6 +95,7 @@ export class EventExportService {
       ...data.event,
       id: generateId(),
       name: data.event.name,
+      expenses: data.event.expenses.map((ex: Expense) => sanitizeExpense(ex)),
     };
   }
 }

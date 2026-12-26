@@ -1,6 +1,8 @@
-import type { SplitStrategy, SplitDetail } from './types';
+import type { SplitStrategy, SplitDetail, SplitOptions } from './types';
 import { EqualSplitStrategy } from './strategies/EqualSplitStrategy';
 import { ManualSplitStrategy } from './strategies/ManualSplitStrategy';
+import { PercentageSplitStrategy } from './strategies/PercentageSplitStrategy';
+import { ItemizedSplitStrategy } from './strategies/ItemizedSplitStrategy';
 
 export class SplitCalculator {
   private strategies: Map<string, SplitStrategy>;
@@ -8,9 +10,13 @@ export class SplitCalculator {
   constructor() {
     const equal = new EqualSplitStrategy();
     const manual = new ManualSplitStrategy();
+    const percentage = new PercentageSplitStrategy();
+    const itemized = new ItemizedSplitStrategy();
     this.strategies = new Map<string, SplitStrategy>([
       [equal.type, equal],
       [manual.type, manual],
+      [percentage.type, percentage],
+      [itemized.type, itemized],
     ]);
   }
 
@@ -22,10 +28,11 @@ export class SplitCalculator {
     totalAmount: number,
     participantIds: string[],
     strategyType: string,
-    manualAmounts?: Record<string, number>
+    manualAmounts?: Record<string, number>,
+    options?: SplitOptions
   ): SplitDetail[] {
     const strategy = this.strategies.get(strategyType);
     if (!strategy) throw new Error(`Unknown split strategy: ${strategyType}`);
-    return strategy.calculate(totalAmount, participantIds, manualAmounts);
+    return strategy.calculate(totalAmount, participantIds, manualAmounts, options);
   }
 }

@@ -1,13 +1,35 @@
 'use client';
 
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useMemo } from 'react';
-import type { AppState, Event, User, Expense, SplitType, PayerDetail, Payment } from '@/lib/types';
+import type {
+  AppState,
+  Event,
+  User,
+  Expense,
+  SplitType,
+  PayerDetail,
+  Payment,
+  ReceiptBreakdown,
+} from '@/lib/types';
 import { StorageService } from '@/lib/StorageService';
 import { SplitCalculator } from '@/lib/SplitCalculator';
 import { DebtSimplifier } from '@/lib/DebtSimplifier';
 import { EventExportService } from '@/lib/EventExportService';
 import { generateId } from '@/lib/generateId';
-import { hasPaidAnyExpense } from '@/lib/participantGuards';
+import { isParticipantRemovalBlocked } from '@/lib/participantGuards';
+import { distributeByWeights } from '@/lib/money';
+
+interface ExpenseInputParams {
+  description: string;
+  amount: number;
+  paidBy: PayerDetail[];
+  splitType: SplitType;
+  manualAmounts?: Record<string, number>;
+  percentages?: Record<string, number>;
+  receiptBreakdown?: ReceiptBreakdown;
+  participantIds: string[];
+  receiptImage?: string;
+}
 
 interface AppContextValue {
   // Event management
@@ -25,24 +47,8 @@ interface AppContextValue {
   expenses: Expense[];
   addParticipant: (name: string) => void;
   removeParticipant: (id: string) => void;
-  addExpense: (params: {
-    description: string;
-    amount: number;
-    paidBy: PayerDetail[];
-    splitType: SplitType;
-    manualAmounts?: Record<string, number>;
-    participantIds: string[];
-    receiptImage?: string;
-  }) => void;
-  updateExpense: (id: string, params: {
-    description: string;
-    amount: number;
-    paidBy: PayerDetail[];
-    splitType: SplitType;
-    manualAmounts?: Record<string, number>;
-    participantIds: string[];
-    receiptImage?: string;
-  }) => void;
+  addExpense: (params: ExpenseInputParams) => void;
+  updateExpense: (id: string, params: ExpenseInputParams) => void;
   removeExpense: (id: string) => void;
   payments: Payment[];
   addPayment: (from: string, to: string, amount: number, note?: string) => void;
@@ -92,24 +98,74 @@ export function reducer(state: AppState, action: Action): AppState {
       ...e, participants: [...e.participants, action.payload],
     }));
     case 'REMOVE_PARTICIPANT': return updateActiveEvent(state, e => {
-      // Guard: do not remove a participant who has paid for any expense.
-      // Recomputing payer totals across expenses would be lossy and surprising.
-      if (hasPaidAnyExpense(action.payload, e.expenses)) return e;
+      // Guard: do not remove a participant who paid for an expense, owns an
+      // exclusive non-zero itemized receipt item, or holds the sole remaining
+      // percentage share. Rewriting those would lose debt or break totals.
+      if (isParticipantRemovalBlocked(action.payload, e.expenses, e.participants.map(p => p.id))) return e;
       return {
         ...e,
         participants: e.participants.filter(p => p.id !== action.payload),
         payments: (e.payments ?? []).filter(p => p.from !== action.payload && p.to !== action.payload),
         expenses: e.expenses.map(ex => {
-          const remainingSplitIds = ex.splits
-            .filter(s => s.userId !== action.payload)
-            .map(s => s.userId);
-          // Equal splits: recompute so the surviving participants' shares add
-          // up to the expense total. Manual splits keep the user-entered
-          // amounts (the removed person's share is simply dropped).
-          const splits = ex.splitType === 'equal' && remainingSplitIds.length > 0
-            ? calculator.calculate(ex.amount, remainingSplitIds, 'equal')
-            : ex.splits.filter(s => s.userId !== action.payload);
-          return { ...ex, splits };
+          const hadParticipantInSplits = ex.splits.some(s => s.userId === action.payload);
+          const remainingSplits = ex.splits.filter(s => s.userId !== action.payload);
+          const remainingSplitIds = remainingSplits.map(s => s.userId);
+
+          if (ex.splitType === 'equal' && remainingSplitIds.length > 0) {
+            return {
+              ...ex,
+              splits: calculator.calculate(ex.amount, remainingSplitIds, 'equal'),
+            };
+          }
+
+          if (ex.splitType === 'percentage' && hadParticipantInSplits && remainingSplitIds.length > 0) {
+            const weights = remainingSplits.map(s => ({
+              key: s.userId,
+              weight: ex.splitPercentages ? (ex.splitPercentages[s.userId] ?? 0) : s.amount,
+            }));
+            const renormalized = distributeByWeights(100, weights);
+            return {
+              ...ex,
+              splitPercentages: renormalized,
+              splits: calculator.calculate(ex.amount, remainingSplitIds, 'percentage', undefined, {
+                percentages: renormalized,
+              }),
+            };
+          }
+
+          if (ex.splitType === 'itemized' && ex.receiptBreakdown) {
+            const updatedItems = ex.receiptBreakdown.items.map(item => ({
+              ...item,
+              assignedTo: item.assignedTo.filter(id => id !== action.payload),
+            }));
+            const updatedBreakdown: ReceiptBreakdown = {
+              ...ex.receiptBreakdown,
+              items: updatedItems,
+            };
+            const assignedSet = new Set<string>();
+            for (const item of updatedItems) {
+              for (const id of item.assignedTo) assignedSet.add(id);
+            }
+            const remainingIncludedIds = e.participants
+              .filter(p => p.id !== action.payload && assignedSet.has(p.id))
+              .map(p => p.id);
+            const splits =
+              remainingIncludedIds.length > 0
+                ? calculator.calculate(ex.amount, remainingIncludedIds, 'itemized', undefined, {
+                    receiptBreakdown: updatedBreakdown,
+                  })
+                : remainingSplits;
+            return {
+              ...ex,
+              splits,
+              receiptBreakdown: updatedBreakdown,
+            };
+          }
+
+          return {
+            ...ex,
+            splits: remainingSplits,
+          };
         }),
       };
     });
@@ -191,20 +247,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'REMOVE_PARTICIPANT', payload: id });
   }, []);
 
-  const addExpense = useCallback((params: {
-    description: string;
-    amount: number;
-    paidBy: PayerDetail[];
-    splitType: SplitType;
-    manualAmounts?: Record<string, number>;
-    participantIds: string[];
-    receiptImage?: string;
-  }) => {
+  const addExpense = useCallback((params: ExpenseInputParams) => {
     const splits = calculator.calculate(
       params.amount,
       params.participantIds,
       params.splitType,
-      params.manualAmounts
+      params.manualAmounts,
+      {
+        percentages: params.percentages,
+        receiptBreakdown: params.receiptBreakdown,
+      }
     );
     const expense: Expense = {
       id: generateId(),
@@ -214,25 +266,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       splitType: params.splitType,
       splits,
       receiptImage: params.receiptImage,
+      receiptBreakdown: params.splitType === 'itemized' ? params.receiptBreakdown : undefined,
+      splitPercentages: params.splitType === 'percentage' ? params.percentages : undefined,
       createdAt: Date.now(),
     };
     dispatch({ type: 'ADD_EXPENSE', payload: expense });
   }, []);
 
-  const updateExpense = useCallback((id: string, params: {
-    description: string;
-    amount: number;
-    paidBy: PayerDetail[];
-    splitType: SplitType;
-    manualAmounts?: Record<string, number>;
-    participantIds: string[];
-    receiptImage?: string;
-  }) => {
+  const updateExpense = useCallback((id: string, params: ExpenseInputParams) => {
     const splits = calculator.calculate(
       params.amount,
       params.participantIds,
       params.splitType,
-      params.manualAmounts
+      params.manualAmounts,
+      {
+        percentages: params.percentages,
+        receiptBreakdown: params.receiptBreakdown,
+      }
     );
     dispatch({
       type: 'UPDATE_EXPENSE',
@@ -245,6 +295,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           splitType: params.splitType,
           splits,
           receiptImage: params.receiptImage,
+          receiptBreakdown: params.splitType === 'itemized' ? params.receiptBreakdown : undefined,
+          splitPercentages: params.splitType === 'percentage' ? params.percentages : undefined,
         },
       },
     });
