@@ -37,6 +37,14 @@ describe('messages', () => {
     it('uses plural for zero', () => {
       expect(messages.events.deleteParticipantsItem(0)).toBe('0 participants');
     });
+
+    it('exposes heading, import labels, and empty-state copy', () => {
+      expect(messages.events.heading).toBe('Your Events');
+      expect(messages.events.importButton).toBe('Import event');
+      expect(messages.events.importError).toContain('invalid file format');
+      const { container } = render(<>{messages.events.emptyState}</>);
+      expect(container.textContent).toContain('import an exported event');
+    });
   });
 
   describe('participants', () => {

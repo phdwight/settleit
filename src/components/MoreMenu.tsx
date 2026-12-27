@@ -19,14 +19,16 @@ import { messages } from '@/lib/messages';
 
 interface MoreMenuProps {
   onEventCreated?: () => void;
+  onEventImported?: () => void;
 }
 
-export function MoreMenu({ onEventCreated }: MoreMenuProps) {
+export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
   const { exportEvent, importEvent, goBack } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [creatingEvent, setCreatingEvent] = useState(false);
   const [editingScanner, setEditingScanner] = useState(false);
+  const [importError, setImportError] = useState('');
   const scannerConfigured = useScannerConfig() !== null;
 
   const clearStorage = async () => {
@@ -43,17 +45,25 @@ export function MoreMenu({ onEventCreated }: MoreMenuProps) {
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportError('');
     try {
       await importEvent(file);
+      onEventImported?.();
     } catch {
-      alert('Failed to import: invalid file format.');
+      setImportError(messages.events.importError);
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   return (
     <section className="card" aria-labelledby="more-heading">
       <h2 id="more-heading" className="section-title">More</h2>
+      {importError && (
+        <p role="alert" className="error-msg mb-3">
+          {importError}
+        </p>
+      )}
       <div className="space-y-2">
         <button onClick={() => setCreatingEvent(true)} className="more-row">
           <PlusIcon className="w-5 h-5" />
@@ -78,9 +88,16 @@ export function MoreMenu({ onEventCreated }: MoreMenuProps) {
         </button>
         <button onClick={() => fileInputRef.current?.click()} className="more-row">
           <UploadIcon className="w-5 h-5" />
-          <span>Import event</span>
+          <span>{messages.events.importButton}</span>
         </button>
-        <input ref={fileInputRef} type="file" accept=".json" onChange={handleImport} className="hidden" />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleImport}
+          aria-label={messages.events.importButton}
+          className="hidden"
+        />
         <button onClick={() => setConfirmingClear(true)} className="more-row more-row-danger">
           <TrashIcon className="w-5 h-5" />
           <span>Clear all data</span>

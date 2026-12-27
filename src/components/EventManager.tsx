@@ -1,35 +1,83 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
-import { TrashIcon } from '@/components/icons';
+import { TrashIcon, UploadIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { messages } from '@/lib/messages';
 
-export function EventManager() {
-  const { events, selectEvent, deleteEvent } = useApp();
+interface EventManagerProps {
+  onEventImported?: () => void;
+}
+
+export function EventManager({ onEventImported }: EventManagerProps) {
+  const { events, selectEvent, deleteEvent, importEvent } = useApp();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingDeletion, setPendingDeletion] = useState<string | null>(null);
+  const [importError, setImportError] = useState('');
 
   const pendingEvent = events.find(e => e.id === pendingDeletion) ?? null;
 
   const confirmDelete = () => {
     if (pendingDeletion) deleteEvent(pendingDeletion);
     setPendingDeletion(null);
+    setImportError('');
+  };
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportError('');
+    try {
+      await importEvent(file);
+      onEventImported?.();
+    } catch {
+      setImportError(messages.events.importError);
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   return (
     <div className="w-full mx-auto px-4 py-6 max-w-lg">
-      <h2 className="page-title mb-4">Your Events</h2>
+      <div className="flex items-center justify-between gap-2 mb-4">
+        <h2 className="page-title">{messages.events.heading}</h2>
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="btn btn-ghost btn-sm flex-shrink-0"
+        >
+          <UploadIcon className="w-4 h-4" />
+          <span>{messages.events.importButton}</span>
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleImport}
+          aria-label={messages.events.importButton}
+          className="hidden"
+        />
+      </div>
+
+      {importError && (
+        <p role="alert" className="error-msg mb-4">
+          {importError}
+        </p>
+      )}
 
       {events.length === 0 ? (
-        <p className="empty-state">No events yet. Tap the <strong>+</strong> button to create one.</p>
+        <p className="empty-state">{messages.events.emptyState}</p>
       ) : (
         <ul className="space-y-3" role="list">
           {[...events].sort((a, b) => b.createdAt - a.createdAt).map(event => (
             <li key={event.id} className="event-card">
               <button
                 className="event-card-body"
-                onClick={() => selectEvent(event.id)}
+                onClick={() => {
+                  setImportError('');
+                  selectEvent(event.id);
+                }}
               >
                 <span className="event-name">{event.name}</span>
                 <span className="event-meta">
