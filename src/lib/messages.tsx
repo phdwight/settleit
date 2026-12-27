@@ -26,6 +26,14 @@ export const messages = {
   },
 
   events: {
+    heading: 'Your Events',
+    importButton: 'Import event',
+    importError: 'Failed to import: invalid file format.',
+    emptyState: (
+      <>
+        No events yet. Tap the <strong>+</strong> button to create one, or import an exported event.
+      </>
+    ),
     deleteTitle: (eventName: string) => `Delete "${eventName}"?`,
     deleteConfirm: 'Delete event',
     deleteIntro: 'This action cannot be undone. Deleting this event will permanently remove:',

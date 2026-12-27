@@ -23,7 +23,7 @@ export default function Home() {
   if (!activeEvent) {
     return (
       <>
-        <EventManager />
+        <EventManager onEventImported={() => { setSheetOpen(false); setTab('summary'); }} />
         <BottomNav
           active="summary"
           onSelect={() => {}}
@@ -69,7 +69,12 @@ export default function Home() {
         {tab === 'summary' && <DebtSummary />}
         {tab === 'expenses' && <ExpenseList onEdit={openEdit} />}
         {tab === 'people' && <ParticipantManager />}
-        {tab === 'more' && <MoreMenu onEventCreated={() => setTab('people')} />}
+        {tab === 'more' && (
+          <MoreMenu
+            onEventCreated={() => setTab('people')}
+            onEventImported={() => setTab('summary')}
+          />
+        )}
       </div>
 
       <BottomNav
