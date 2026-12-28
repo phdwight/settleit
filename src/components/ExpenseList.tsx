@@ -16,7 +16,8 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
   const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
 
-  const getName = (id: string) => participants.find(p => p.id === id)?.name ?? 'Unknown';
+  const getName = (id: string) =>
+    participants.find(p => p.id === id)?.name ?? messages.receipt.unknownParticipant;
 
   const getPaidByLabel = (paidBy: unknown) => {
     if (Array.isArray(paidBy)) {
@@ -83,32 +84,59 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                   : 0;
               return (
                 <details className="receipt-breakdown-details mt-2">
-                  <summary className="text-xs text-[var(--text-secondary)] cursor-pointer">
-                    {messages.expenses.itemsSummary(
-                      expense.receiptBreakdown.items.length,
-                      taxValue.toFixed(2)
-                    )}
+                  <summary className="receipt-breakdown-summary">
+                    <span className="min-w-0 truncate">
+                      {messages.expenses.itemsSummary(
+                        expense.receiptBreakdown.items.length,
+                        taxValue.toFixed(2)
+                      )}
+                    </span>
                   </summary>
-                  <ul className="mt-1.5 space-y-1 text-xs" role="list">
-                    {expense.receiptBreakdown.items.map(item => (
-                      <li key={item.id} className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0 truncate">
-                          {item.name}{' '}
-                          <span className="text-[var(--muted)]">
-                            ({item.assignedTo.length > 0
-                              ? item.assignedTo.map(getName).join(', ')
-                              : messages.expenses.unassignedLabel})
+                  <ul className="receipt-breakdown-list" role="list">
+                    {expense.receiptBreakdown.items.map(item => {
+                      const uniqueAssignees = Array.isArray(item.assignedTo)
+                        ? Array.from(
+                            new Set(
+                              item.assignedTo.filter(
+                                (id): id is string => typeof id === 'string'
+                              )
+                            )
+                          )
+                        : [];
+                      const itemAmount =
+                        typeof item.amount === 'number' && Number.isFinite(item.amount)
+                          ? item.amount
+                          : 0;
+                      return (
+                        <li key={item.id} className="receipt-breakdown-item">
+                          <div className="receipt-breakdown-item-main">
+                            <span className="receipt-breakdown-item-name">{item.name}</span>
+                            <div className="receipt-breakdown-assignees">
+                              {uniqueAssignees.length > 0 ? (
+                                uniqueAssignees.map(userId => (
+                                  <span key={userId} className="receipt-assignee-tag">
+                                    {getName(userId)}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="receipt-assignee-tag unassigned">
+                                  {messages.expenses.unassignedLabel}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <span className="receipt-breakdown-amount">
+                            {itemAmount.toFixed(2)}
                           </span>
-                        </span>
-                        <span className="font-mono flex-shrink-0">
-                          {(typeof item.amount === 'number' && Number.isFinite(item.amount) ? item.amount : 0).toFixed(2)}
-                        </span>
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                     {taxValue !== 0 && (
-                      <li className="flex items-baseline justify-between gap-2 text-[var(--text-secondary)] border-t border-[var(--border)] pt-1">
+                      <li className="receipt-breakdown-tax">
                         <span>{messages.expenses.taxLineLabel}</span>
-                        <span className="font-mono">{taxValue.toFixed(2)}</span>
+                        <span className="receipt-breakdown-amount receipt-breakdown-tax-amount">
+                          {taxValue.toFixed(2)}
+                        </span>
                       </li>
                     )}
                   </ul>
