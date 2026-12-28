@@ -1259,18 +1259,184 @@ body {
 }
 
 .receipt-breakdown-details {
-  padding: 0.375rem 0.5rem;
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 0.375rem);
+  border-radius: calc(var(--radius) - 0.25rem);
+  overflow: hidden;
 }
 
-.receipt-breakdown-details > summary {
-  list-style: disclosure-closed;
+[data-theme="dark"] .receipt-breakdown-details {
+  border-color: #475569;
 }
 
-.receipt-breakdown-details[open] > summary {
-  list-style: disclosure-open;
+.receipt-breakdown-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.receipt-breakdown-details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .receipt-breakdown-details::details-content {
+    transition-property: block-size, content-visibility;
+    transition-duration: 0.22s;
+    transition-timing-function: ease;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.receipt-breakdown-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.receipt-breakdown-summary::-webkit-details-marker {
+  display: none;
+}
+
+.receipt-breakdown-summary::before {
+  content: "";
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  flex-shrink: 0;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='black' stroke-width='2.5'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='black' stroke-width='2.5'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+  rotate: -90deg;
+}
+
+.receipt-breakdown-summary:dir(rtl)::before {
+  rotate: 90deg;
+}
+
+.receipt-breakdown-details[open] > .receipt-breakdown-summary::before {
+  rotate: 0deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .receipt-breakdown-summary::before {
+    transition: rotate 0.2s ease;
+  }
+}
+
+.receipt-breakdown-summary:hover {
+  color: var(--text);
+  background-color: var(--surface-elevated);
+}
+
+.receipt-breakdown-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+[data-theme="dark"] .receipt-breakdown-summary:focus-visible {
+  outline-color: var(--accent);
+}
+
+.receipt-breakdown-details[open] > .receipt-breakdown-summary {
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+
+.receipt-breakdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.receipt-breakdown-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5625rem 0.75rem;
+}
+
+.receipt-breakdown-item + .receipt-breakdown-item {
+  border-top: 1px dashed var(--border);
+}
+
+.receipt-breakdown-item-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.receipt-breakdown-item-name {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.receipt-breakdown-assignees {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.receipt-assignee-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 9999px;
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.receipt-assignee-tag.unassigned {
+  font-style: italic;
+}
+
+.receipt-breakdown-amount {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.3;
+  flex-shrink: 0;
+  text-align: end;
+}
+
+.receipt-breakdown-tax {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--border);
+  background-color: var(--background);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.receipt-breakdown-tax-amount {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 /* Styled native indeterminate <progress> bar */
