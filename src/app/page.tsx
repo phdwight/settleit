@@ -7,6 +7,7 @@ import { ParticipantManager } from '@/components/ParticipantManager';
 import { ExpenseForm } from '@/components/ExpenseForm';
 import { ExpenseList } from '@/components/ExpenseList';
 import { DebtSummary } from '@/components/DebtSummary';
+import { PersonItemBreakdown } from '@/components/PersonItemBreakdown';
 import { MoreMenu } from '@/components/MoreMenu';
 import { NewEventForm } from '@/components/NewEventForm';
 import { BottomNav, type NavTab } from '@/components/BottomNav';
@@ -66,7 +67,12 @@ export default function Home() {
           <h1 className="page-title">{activeEvent.name}</h1>
         </div>
 
-        {tab === 'summary' && <DebtSummary />}
+        {tab === 'summary' && (
+          <div className="space-y-4">
+            <DebtSummary />
+            <PersonItemBreakdown key={activeEvent.id} />
+          </div>
+        )}
         {tab === 'expenses' && <ExpenseList onEdit={openEdit} />}
         {tab === 'people' && <ParticipantManager />}
         {tab === 'more' && (
