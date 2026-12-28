@@ -163,4 +163,33 @@ describe('messages', () => {
       expect(messages.receipt.retainImageButton).toBe('Retain image');
     });
   });
+
+  describe('personBreakdown', () => {
+    it('pluralizes itemCount and expenseCount for 0, 1, and multiple entries', () => {
+      expect(messages.personBreakdown.itemCount(0)).toBe('0 items');
+      expect(messages.personBreakdown.itemCount(1)).toBe('1 item');
+      expect(messages.personBreakdown.itemCount(4)).toBe('4 items');
+
+      expect(messages.personBreakdown.expenseCount(0)).toBe('0 expenses');
+      expect(messages.personBreakdown.expenseCount(1)).toBe('1 expense');
+      expect(messages.personBreakdown.expenseCount(3)).toBe('3 expenses');
+    });
+
+    it('formats shared, split-mode, tax, and status strings accurately', () => {
+      expect(messages.personBreakdown.heading).toBe('Items by person');
+      expect(messages.personBreakdown.sharedItemMeta(2, '635.00')).toBe('Split 2 ways · 635.00');
+      expect(messages.personBreakdown.equalExpenseMeta(1, '20.00')).toBe('Equal split');
+      expect(messages.personBreakdown.equalExpenseMeta(3, '30.00')).toBe('Equal · 3 ways · 30.00');
+      expect(messages.personBreakdown.manualExpenseMeta()).toBe('Manual share');
+      expect(messages.personBreakdown.manualExpenseMeta('50.00')).toBe('Manual share · 50.00');
+      expect(messages.personBreakdown.percentageExpenseMeta('25', '100.00')).toBe('25% · 100.00');
+      expect(messages.personBreakdown.itemizedFallbackMeta()).toBe('Itemized share');
+      expect(messages.personBreakdown.itemizedFallbackMeta('80.00')).toBe('Itemized share · 80.00');
+      expect(messages.personBreakdown.taxMeta('equal')).toBe('Tax & fees (Equal)');
+      expect(messages.personBreakdown.taxMeta('proportional')).toBe('Tax & fees (Proportional)');
+      expect(messages.personBreakdown.owesStatus('15.50')).toBe('Owes 15.50');
+      expect(messages.personBreakdown.owedStatus('20.00')).toBe('Owed 20.00');
+      expect(messages.personBreakdown.settledStatus).toBe('Settled');
+    });
+  });
 });

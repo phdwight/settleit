@@ -6,7 +6,7 @@
  * locale-aware loader (e.g. `formatjs`, `i18next`) without touching call sites.
  */
 
-import type { SplitType, VisionProvider } from './types';
+import type { SplitType, TaxSplitMode, VisionProvider } from './types';
 import type { ReceiptScanErrorCode } from './ReceiptScannerService';
 
 const plural = (count: number, singular: string, pluralForm?: string) =>
@@ -300,5 +300,37 @@ export const messages = {
         {from} to {to}. Remaining balances will be recalculated.
       </>
     ),
+  },
+
+  personBreakdown: {
+    heading: 'Items by person',
+    expandAll: 'Expand all',
+    collapseAll: 'Collapse all',
+    itemCount: (count: number) => `${count} ${plural(count, 'item')}`,
+    expenseCount: (count: number) => `${count} ${plural(count, 'expense')}`,
+    noItems: 'No items',
+    emptyPerson: 'No items assigned to this person yet.',
+    unnamedItem: 'Unnamed item',
+    sharedItemMeta: (ways: number, fullAmount: string) =>
+      `Split ${ways} ways · ${fullAmount}`,
+    equalExpenseMeta: (ways: number, fullAmount: string) =>
+      ways > 1 ? `Equal · ${ways} ways · ${fullAmount}` : 'Equal split',
+    manualExpenseMeta: (fullAmount?: string) =>
+      fullAmount ? `Manual share · ${fullAmount}` : 'Manual share',
+    percentageExpenseMeta: (percent: string, fullAmount: string) =>
+      `${percent}% · ${fullAmount}`,
+    itemizedFallbackMeta: (fullAmount?: string) =>
+      fullAmount ? `Itemized share · ${fullAmount}` : 'Itemized share',
+    taxMeta: (mode: TaxSplitMode) =>
+      mode === 'equal' ? 'Tax & fees (Equal)' : 'Tax & fees (Proportional)',
+    adjustmentLabel: 'Split adjustment',
+    totalShareLabel: 'Total share',
+    paidLabel: 'Paid on expenses',
+    settlementsPaidLabel: 'Payments sent',
+    settlementsReceivedLabel: 'Payments received',
+    balanceLabel: 'Remaining balance',
+    owesStatus: (amount: string) => `Owes ${amount}`,
+    owedStatus: (amount: string) => `Owed ${amount}`,
+    settledStatus: 'Settled',
   },
 } as const;
