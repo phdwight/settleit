@@ -7,8 +7,9 @@
 
 A privacy-first, offline-capable expense splitter built with Next.js. Track
 who paid for what across shared events — trips, dinners, household bills —
-and get back the **minimum set of settlement transactions** needed to clear
-everyone's debts ("Alex owes Sam $12").
+including **multiple currencies per event** with strictly separated summaries,
+and get back the **minimum practical set of settlement transactions** needed to
+clear everyone's debts ("Alex owes Sam $12").
 
 Everything runs in the browser: there is **no account, no server, and no
 telemetry**. Your data lives in `localStorage` on your device, and the app
@@ -23,6 +24,12 @@ works offline as an installable PWA.
 - [Features](#features)
 - [Use cases](#use-cases)
 - [How it works](#how-it-works)
+- [Architecture](#architecture)
+  - [System & layered architecture](#system--layered-architecture)
+  - [Domain data model](#domain-data-model)
+  - [Receipt scan, splitting & settlement flow](#receipt-scan-splitting--settlement-flow)
+  - [PWA offline & service worker lifecycle](#pwa-offline--service-worker-lifecycle)
+- [Architectural decisions](#architectural-decisions)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [Scripts](#scripts)
@@ -44,78 +51,370 @@ works offline as an installable PWA.
 
 ## Features
 
-- **Multiple events** — keep trips, dinners, and household bills separate,
-  each with its own participants and expenses.
-- **Multi-payer expenses** — a single expense can be split across several
-  payers, each contributing their own amount.
-- **Flexible splitting** — divide an expense equally, by receipt item (with
-  proportional or equal tax splitting), by manual per-person amounts, or by
-  percentage — always reconciling to the exact cent.
-- **AI receipt scanning (BYOK)** — upload a receipt and use your own Google
-  Gemini or OpenAI API key to extract the merchant, line items, tax, and total;
-  review, assign items, and reconcile directly in the expense form.
-- **Debt simplification** — nets everyone's balances and emits the smallest
-  practical number of payback transactions instead of a web of IOUs.
-- **Record settlements** — when someone pays their share back, tap **Settle
-  up** on a debt to log the payment (full or partial); it nets against the
-  balances instead of being added as another expense.
-- **Receipt attachments** — attach an optional (downscaled) receipt image to
-  any expense; it travels with the exported data.
-- **Export / import** — back up or share an event as a self-contained JSON
-  file, then import it on another device.
-- **Offline-first PWA** — a service worker precaches the app shell and static
-  bundles for offline launch, prompts cleanly when an update is ready, shows an
-  offline indicator, and supports installation (including maskable icons and iOS
-  Add-to-Home-Screen guidance).
-- **Light / dark / system theme** and a mobile-first, accessible UI.
-- **Safe destructive actions** — deleting an event or removing a participant
-  shows exactly what will be lost before you confirm.
+- **Multiple events** — keep trips, dinners, and household bills separate, each
+  with its own participants, expenses, recorded settlements, and default
+  currency (defaults to `PHP` in [`NewEventForm`](src/components/NewEventForm.tsx);
+  optional on stored/imported `Event` records).
+- **Multi-currency events with separate summaries** — pick from 19 common
+  ISO 4217 presets led by `PHP` and `USD` or enter any custom 3-letter currency
+  code via [`CurrencySelect`](src/components/CurrencySelect.tsx). When an event
+  uses two or more currencies, **Summary** renders a dedicated card per
+  currency with its own totals bar, simplified debts, currency-scoped
+  settlements, and embedded per-person breakdown — never mixing or netting
+  currencies together. Existing untagged legacy records remain supported.
+- **Multi-payer expenses** — a single expense can be paid by several people,
+  each contributing their own amount (`paidBy: PayerDetail[]`).
+- **Flexible splitting (4 modes)** — divide an expense equally (`equal`), by
+  receipt line item (`itemized`, with `proportional` or `equal` tax splitting),
+  by per-person amounts (`manual`, validated against the total inside
+  [`ExpenseForm`](src/components/ExpenseForm.tsx)), or by percentage
+  (`percentage`) — reconciling rounded splits to the exact cent.
+- **Per-person itemized breakdown** — collapsible **Items by person** view
+  ([`PersonItemBreakdown`](src/components/PersonItemBreakdown.tsx) backed by
+  [`buildPersonBreakdowns`](src/lib/personBreakdown.ts)) shows each person's
+  assigned items, tax share, explicit rounding adjustment (when needed), and
+  paid / owed / settlement reconciliation. Rendered standalone for
+  single-currency events and embedded inside each currency card for
+  multi-currency events.
+- **AI receipt scanning (BYOK)** — upload a receipt and use your own **Google
+  Gemini** (default `gemini-3.8-flash`) or **OpenAI** (default `gpt-4o-mini`)
+  API key via [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) to
+  extract the merchant, line items, tax, total, and currency directly from the
+  browser. Shows an up-front API key setup notice when unconfigured. If a scan
+  returns unreadable or invalid data, the user must choose **Recapture**,
+  **Delete image**, or **Retain image** (which keeps the image, switches to
+  `itemized`, and requires at least one non-blank/non-zero item with names on
+  every non-zero item before saving).
+- **Debt simplification** — computes each participant's net balance per
+  currency and runs a greedy simplifier
+  ([`DebtSimplifier.simplifyByCurrency`](src/lib/DebtSimplifier.ts)) to emit a
+  compact list of settlement transactions.
+- **Separate recorded settlements** — tap **Settle up** on a debt row in
+  [`DebtSummary`](src/components/DebtSummary.tsx) to log a full or partial
+  `Payment`. Settlements net against outstanding balances without inflating
+  **Total Spent**.
+- **Receipt attachments** — uploaded receipts are downscaled twice:
+  `800px / 0.6` JPEG/data URL for `localStorage` storage and JSON export, and
+  `1600px / 0.85` in memory for OCR/vision clarity.
+- **Export / import** — back up or share an event as a self-contained JSON file
+  via [`EventExportService`](src/lib/EventExportService.ts) (which sanitizes
+  currencies and `receiptBreakdown` data on import). Import is available both
+  on the **Your Events** screen (even before creating an event) and under
+  **More**.
+- **Offline-first PWA** — [`public/sw.js`](public/sw.js) (`settleit-v10`)
+  precaches the app shell and hashed `/_next/static/` bundles for offline
+  launch, [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx)
+  prompts cleanly on updates via `SKIP_WAITING`,
+  [`OfflineBanner`](src/components/OfflineBanner.tsx) tracks connectivity, and
+  [`InstallPrompt`](src/components/InstallPrompt.tsx) supports
+  `beforeinstallprompt` plus iOS Safari Add-to-Home-Screen guidance.
+- **Light, dark, and high-contrast themes** —
+  [`ThemeContext`](src/contexts/ThemeContext.tsx) and
+  [`ThemeToggle`](src/components/ThemeToggle.tsx) switch between `light`,
+  `dark`, and `high-contrast`, auto-detecting `prefers-color-scheme: dark` on
+  first load when no preference is saved and syncing `<meta name="theme-color">`.
+- **Safe destructive actions & removal guards** — every destructive flow uses
+  [`ConfirmDialog`](src/components/ConfirmDialog.tsx), and
+  [`participantGuards`](src/lib/participantGuards.ts) blocks removing anyone
+  who paid an expense, exclusively owns a non-zero itemized line item (or would
+  leave zero assignees across an itemized receipt), or holds the sole remaining
+  percentage share.
 
 ## Use cases
 
-- **Group trips** — hotels, flights, and meals paid by different people;
-  settle up at the end.
-- **Shared dinners / nights out** — one person covers the bill, split it fairly.
+- **Group trips** — hotels, flights, and meals paid by different people,
+  including trips spanning multiple currencies (e.g., `PHP` and `USD`).
+- **Shared dinners / nights out** — scan an itemized receipt, assign line items
+  and tax per person, and split to the exact cent.
 - **Households / roommates** — recurring groceries, utilities, and rent shares.
-- **Events** — parties or gifts where several people chip in.
+- **Events** — parties or group gifts where several people chip in.
 
 Anywhere a group needs to answer "who owes whom, and how little money has to
 change hands to settle it?"
 
 ## How it works
 
-1. **Create an event** and add its **participants**.
-2. **Log expenses**, optionally uploading a receipt to auto-extract items, tax,
-   and total (via your Gemini or OpenAI API key), then choosing who paid and how
-   the cost is split (equal, by item, amount, or percentage).
-3. The app computes each person's **net balance** (paid − owed) and runs a
-   greedy **debt simplifier** to produce a short list of settlement
-   transactions.
-4. All state is persisted to `localStorage` on every change and rehydrated on
-   load; export to JSON any time for backup or sharing.
+1. **Create an event** (defaulting to `PHP` in `NewEventForm`, changeable to
+   any preset or custom 3-letter ISO currency) and add its **participants**.
+2. **Log expenses** with a currency, one or more payers, and one of four split
+   modes (`equal`, `itemized`, `manual`, or `percentage`), optionally uploading
+   a receipt to extract merchant, items, tax, total, and currency via Gemini or
+   OpenAI.
+3. The app groups expenses and recorded settlements by currency (without
+   cross-currency summing or conversion), computes each participant's **net
+   balance** (paid − owed + settlements sent − settlements received), and runs
+   a greedy **debt simplifier** per currency.
+4. All state is persisted to `localStorage` on every change after initial
+   hydration; export an event to JSON at any time for backup or sharing.
 
 The debt simplifier is deterministic and fast — not the (NP-hard) globally
-optimal minimum, but typically optimal for real group sizes.
+optimal minimum, but typically optimal for realistic group sizes.
+
+## Architecture
+
+Settleit is a client-only static Next.js SPA organized into strict layers:
+thin `'use client'` UI components, a single exported reducer + Context store
+for event state (paired with `useSyncExternalStore` for browser-owned external
+state), and pure framework-free domain modules under `src/lib/`.
+
+### System & layered architecture
+
+```mermaid
+flowchart TB
+  subgraph UI["UI Layer (src/app & src/components, 'use client')"]
+    Shell["layout.tsx & page.tsx (Header, OfflineBanner, InstallPrompt, BottomNav, Sheet)"]
+    Events["EventManager & NewEventForm"]
+    People["ParticipantManager"]
+    Expenses["ExpenseForm (ItemizedSplitEditor, PercentageSplitEditor, CurrencySelect, ScannerSettingsForm) & ExpenseList"]
+    Summary["DebtSummary & PersonItemBreakdown"]
+    Shared["MoreMenu, ConfirmDialog, ThemeToggle, ServiceWorkerRegistration"]
+  end
+
+  subgraph State["State & External Store Layer (src/contexts & src/hooks)"]
+    AppCtx["AppContext (exported reducer + useReducer, initialized guard)"]
+    ThemeCtx["ThemeContext (light / dark / high-contrast)"]
+    Hooks["useOnlineStatus & useScannerConfig (useSyncExternalStore)"]
+  end
+
+  subgraph Domain["Pure Domain & Service Layer (src/lib)"]
+    SplitCalc["SplitCalculator + Equal / Manual / Percentage / Itemized Strategies"]
+    Debt["DebtSimplifier (simplifyByCurrency)"]
+    Breakdown["personBreakdown (buildPersonBreakdowns)"]
+    MoneyCurr["money (roundCents, distributeByWeights) & currency (ISO 4217 helpers)"]
+    Guards["receiptValidation & participantGuards"]
+    Copy["messages.tsx (centralized copy + plural helper)"]
+    Services["StorageService, EventExportService, ReceiptScannerService, scannerSettings, generateId"]
+  end
+
+  subgraph Platform["Browser Runtime, Storage & External APIs"]
+    LS["localStorage: settleit_state, settleit_scanner_config, settleit_theme, settleit_install_dismissed"]
+    SW["public/sw.js (settleit-v10) & Cache Storage"]
+    AI["HTTPS BYOK: Google Gemini & OpenAI APIs"]
+  end
+
+  Shell --> Events
+  Shell --> People
+  Shell --> Expenses
+  Shell --> Summary
+  Shell --> Shared
+
+  Events --> AppCtx
+  People --> AppCtx
+  Expenses --> AppCtx
+  Summary --> AppCtx
+  Shared --> AppCtx
+  Shared --> ThemeCtx
+  Shell --> Hooks
+  Expenses --> Hooks
+  Shared --> Hooks
+
+  AppCtx --> SplitCalc
+  AppCtx --> Debt
+  AppCtx --> Guards
+  AppCtx --> MoneyCurr
+  AppCtx --> Services
+  Summary --> Breakdown
+  Expenses --> Guards
+  Expenses --> Services
+  UI --> Copy
+
+  Services --> LS
+  ThemeCtx --> LS
+  Shell --> LS
+  Shared --> SW
+  Services --> AI
+```
+
+### Domain data model
+
+All types live in [`src/lib/types.ts`](src/lib/types.ts). Solid stored entities
+live in `localStorage` under `settleit_state`; `CurrencySummaryGroup` and `Debt`
+are derived at runtime by `DebtSimplifier.simplifyByCurrency`.
+
+```mermaid
+erDiagram
+  AppState ||--o{ Event : contains
+  Event ||--o{ User : has_participants
+  Event ||--o{ Expense : records
+  Event ||--o{ Payment : settles
+  Expense ||--|{ PayerDetail : paid_by
+  Expense ||--o{ SplitDetail : precomputed_splits
+  Expense ||--o| ReceiptBreakdown : optional_breakdown
+  ReceiptBreakdown ||--o{ ReceiptItem : line_items
+  Event ||..o{ CurrencySummaryGroup : derives_per_currency
+  CurrencySummaryGroup ||..o{ Debt : emits
+
+  AppState {
+    string activeEventId "nullable"
+  }
+  Event {
+    string id
+    string name
+    string defaultCurrency "optional ISO 4217"
+    number createdAt
+  }
+  User {
+    string id
+    string name
+  }
+  Expense {
+    string id
+    string description
+    number amount
+    string currency "optional ISO 4217"
+    string splitType "equal|manual|percentage|itemized"
+    Record splitPercentages "optional userId->pct map"
+    string receiptImage "optional base64 data URL"
+    number createdAt
+  }
+  PayerDetail {
+    string userId
+    number amount
+  }
+  SplitDetail {
+    string userId
+    number amount
+  }
+  ReceiptBreakdown {
+    number tax
+    string taxSplitMode "proportional|equal"
+    number receiptTotal
+    number scannedTotal "optional"
+  }
+  ReceiptItem {
+    string id
+    string name
+    number amount "negative allowed for discounts"
+    string_array assignedTo
+  }
+  Payment {
+    string id
+    string from "userId"
+    string to "userId"
+    number amount
+    string currency "optional ISO 4217"
+    string note "optional"
+    number createdAt
+  }
+  CurrencySummaryGroup {
+    string currencyKey "ISO code or empty string"
+    string currency "optional ISO 4217"
+    array expenses "filtered Expense subset"
+    array payments "filtered Payment subset"
+    number totalSpent
+  }
+  Debt {
+    string from "userId"
+    string to "userId"
+    number amount
+    string currency "optional ISO 4217"
+  }
+```
+
+### Receipt scan, splitting & settlement flow
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant F as ExpenseForm
+  participant S as ReceiptScannerService
+  participant API as Gemini or OpenAI API
+  participant V as receiptValidation
+  participant C as AppContext + SplitCalculator
+  participant ST as StorageService
+  participant D as DebtSimplifier
+  participant P as PersonItemBreakdown
+
+  U->>F: Upload receipt image
+  F->>F: Downscale twice (800px/0.6 stored, 1600px/0.85 scan)
+  alt Scanner key configured & online
+    F->>S: scan(highResDataUrl, config, signal)
+    S->>API: POST structured JSON schema request
+    alt Readable receipt JSON
+      API-->>S: merchant, items, tax, total, currency
+      S-->>F: normalizeParsedReceipt (VAT-inclusive tax guard)
+      F->>F: Populate items/tax, currency (if present), total (if > 0), itemized (if items > 0)
+    else Unreadable or invalid response
+      API-->>S: empty/zero/invalid payload
+      S-->>F: ReceiptScanError (unreadableReceipt | invalidResponse)
+      F-->>U: Require choice (Recapture, Delete image, or Retain image)
+      Note over U,F: Retaining forces itemized mode, >=1 non-blank/non-zero item, and names on non-zero items
+    end
+  else Scanner key configured & offline
+    F-->>U: Keep image & show offline notice (no scan call)
+  else No API key saved
+    F-->>U: Show API key setup notice & inline ScannerSettingsForm
+  end
+
+  U->>F: Assign items/splits & submit
+  F->>F: Validate payer & manual totals (isMonetaryZero)
+  F->>V: Validate itemized / percentage splits
+  F->>C: addExpense or updateExpense
+  C->>C: SplitCalculator computes equal/percentage/itemized splits (manual rounded to cents)
+  C->>ST: Persist AppState to localStorage (settleit_state)
+  C->>D: simplifyByCurrency(expenses, participants, payments, defaultCurrency)
+  D-->>C: CurrencySummaryGroup[]
+  C-->>U: Render per-currency DebtSummary
+  P->>P: buildPersonBreakdowns(participants, scopedExpenses, scopedPayments) (useMemo)
+  U->>P: Expand Items by person
+```
+
+### PWA offline & service worker lifecycle
+
+```mermaid
+flowchart LR
+  subgraph Install["Install & Update (public/sw.js: settleit-v10)"]
+    I1["Register sw.js with scope ${basePath}/"] --> I2["Best-effort CORE_ASSETS (allSettled); required ./ & scope"]
+    I2 --> I3["extractAppAssetUrls scrapes /_next/static/*"]
+    I3 --> I4{"Existing active SW?"}
+    I4 -- No --> I5["First install: skipWaiting() immediately"]
+    I5 --> I9
+    I4 -- Yes --> I6["Wait in installed state"]
+    I6 --> I7["ServiceWorkerRegistration shows update banner"]
+    I7 --> I8["User clicks Update: postMessage SKIP_WAITING"]
+    I8 --> I9["activate deletes old caches & claims clients"]
+    I9 --> I10["controllerchange reloads once (updates only)"]
+  end
+
+  subgraph Fetch["Fetch Routing (same-origin GET only)"]
+    F1["Incoming GET request"] --> F2{"Same origin?"}
+    F2 -- No --> F3["Pass through (Gemini / OpenAI APIs)"]
+    F2 -- Yes --> F4{"Request kind?"}
+    F4 -- "mode: navigate" --> F5["Network-first, update cache; fallback: request, ./, scope, error"]
+    F4 -- "/_next/static/*" --> F6["Cache-first for immutable hashed bundles"]
+    F4 -- "Other assets" --> F7["Network-first with cache fallback"]
+  end
+```
+
+## Architectural decisions
+
+Each decision below reflects what is implemented in the current codebase.
+
+| ADR | Decision | Implementation & Rationale | Trade-off |
+| --- | --- | --- | --- |
+| **ADR-01** | Static export SPA (`output: 'export'`) with `localStorage` persistence | [`next.config.ts`](next.config.ts) exports static files to `./out` with GitHub Actions-scoped `basePath: '/settleit'`, LAN `allowedDevOrigins`, and colon-free `NEXT_PUBLIC_BUILD_VERSION`. [`StorageService`](src/lib/StorageService.ts) persists `AppState` to `localStorage` (`settleit_state`), migrates legacy pre-events data (`{ participants, expenses }`) with `payments: []`, and fails silently on quota errors. | Zero backend cost, instant offline startup, and complete device-local privacy; no cross-device sync and bounded by browser `localStorage` quotas. |
+| **ADR-02** | Single exported `useReducer` store + `useSyncExternalStore` for browser state | All event mutations flow through one exported `reducer` in [`src/contexts/AppContext.tsx`](src/contexts/AppContext.tsx) (imported directly by [`test/contexts/AppContext.test.ts`](test/contexts/AppContext.test.ts)). Persistence waits for an `initialized` hydration flag so initial mount never overwrites stored data. Browser-external state uses `useSyncExternalStore` in [`useOnlineStatus`](src/hooks/useOnlineStatus.ts), [`useScannerConfig`](src/hooks/useScannerConfig.ts), and [`InstallPrompt`](src/components/InstallPrompt.tsx). | Single source of truth with zero extra state libraries and SSR-safe hydration; derived summaries recompute inside `useMemo`. |
+| **ADR-03** | Pure `src/lib/` layering, Dependency Inversion & Strategy pattern | Domain code in `src/lib/` has no React imports. Service boundaries (`SplitStrategy`, `IStorageService`, `IReceiptScanner`) live in [`src/lib/types.ts`](src/lib/types.ts). [`SplitCalculator`](src/lib/SplitCalculator.ts) registers `EqualSplitStrategy`, `ManualSplitStrategy`, `PercentageSplitStrategy`, and `ItemizedSplitStrategy` in a `Map` so new split modes plug in without modifying existing switch branches. | Easy unit testing under `jsdom` and clean extensibility (OCP/DIP); slightly more boilerplate for small single-implementation services. |
+| **ADR-04** | Cent-precision money helpers & exact-sum reconciliation | [`src/lib/money.ts`](src/lib/money.ts) defines `MONEY_EPSILON = 0.005`, `roundCents`, `isMonetaryZero`, and `distributeByWeights` (largest-remainder / Hamilton cent allocation) used by percentage and itemized strategies. [`EqualSplitStrategy`](src/lib/strategies/EqualSplitStrategy.ts) assigns rounding remainders deterministically to the first participant. In [`personBreakdown.ts`](src/lib/personBreakdown.ts), `reconcileLineCents` absorbs rounding only across fractional lines, keeping solo integer-cent items untouched and surfacing any irreducible delta as an explicit `'adjustment'` line. | Split amounts and itemized breakdowns always sum exactly to the expense total; one participant may absorb a `$0.01` remainder on indivisible equal splits. |
+| **ADR-05** | Strict per-currency isolation with no FX conversion | [`src/lib/currency.ts`](src/lib/currency.ts) normalizes 3-letter ISO 4217 codes (19 presets plus custom codes) and orders currencies deterministically via `getEventCurrencyKeys`: event `defaultCurrency` first (if used), secondary ISO codes by first appearance across expenses and payments, and untagged `UNSPECIFIED_CURRENCY` (`''`) last. [`DebtSimplifier.simplifyByCurrency`](src/lib/DebtSimplifier.ts) partitions expenses and payments by currency key before balancing, and [`DebtSummary`](src/components/DebtSummary.tsx) renders one isolated card per currency (each embedding a `useId()`-scoped [`PersonItemBreakdown`](src/components/PersonItemBreakdown.tsx)). | Zero silent FX errors or distorted totals, and 100% backwards compatibility for legacy untagged records (`currency: undefined`); users settle each currency separately rather than converting across rates. |
+| **ADR-06** | Precomputed splits, separate `Payment` settlements & participant guards | `Expense.paidBy` is an array (`PayerDetail[]`) to support multi-payer bills while preserving legacy single-payer string handling in `DebtSimplifier`, `ExpenseList`, `participantGuards`, and `personBreakdown`. Settlements are stored in `Event.payments` separately from `expenses` so logging a payback reduces debt without inflating **Total Spent**. [`participantGuards.ts`](src/lib/participantGuards.ts) blocks removing anyone with reason `'payer'`, `'exclusiveItem'`, or `'solePercentage'`; removing a shared member drops their payments and recalculates/renormalizes affected equal, percentage (via `distributeByWeights(100, ...)`), and itemized splits inside the reducer. | Fast live balance calculation and intact expense invariants; editing history requires keeping precomputed `splits` and `receiptBreakdown` synchronized in the reducer. |
+| **ADR-07** | BYOK direct-to-provider AI receipt scanning & unreadable recovery | [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) posts directly from the browser using structured JSON schemas to Gemini (`default: gemini-3.8-flash`) or OpenAI (`default: gpt-4o-mini`). API keys stay isolated in `settleit_scanner_config` (never exported in event JSON). [`ExpenseForm`](src/components/ExpenseForm.tsx) downscales uploads twice (`800px / 0.6` stored as base64, `1600px / 0.85` for scanning), strips duplicate VAT when line items already sum to the printed grand total, and enforces an explicit choice (**Recapture**, **Delete image**, or **Retain image**) when no readable receipt data is returned. | No proxy server or developer API cost, and clear error recovery instead of silent garbage data; scanning requires internet access and a user-supplied key, and base64 images increase `localStorage` usage. |
+| **ADR-08** | Hand-written service worker with user-confirmed updates | [`public/sw.js`](public/sw.js) (`CACHE_NAME = 'settleit-v10'`) avoids Workbox/Next.js plugin friction under `output: 'export'` and GitHub Pages' dynamic `/settleit` `basePath`. It dynamically scrapes `/_next/static/` URLs from `./`, activates immediately only on first install, checks for updates on `visibilitychange` in [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx), and waits for explicit user confirmation (`SKIP_WAITING`) before claiming clients and reloading once. Cross-origin API calls pass straight through to the network. | Predictable offline launches with no mid-form reloads during active editing; `CACHE_NAME` must be bumped manually whenever app-shell assets change. |
+| **ADR-09** | Mobile-first bottom-tab shell, theme tokens & centralized copy | [`page.tsx`](src/app/page.tsx) switches between [`EventManager`](src/components/EventManager.tsx) and the active event's 4-tab [`BottomNav`](src/components/BottomNav.tsx) (**Summary**, **Expenses**, **People**, **More**) plus a bottom [`Sheet`](src/components/Sheet.tsx) for add/edit forms (where `Escape` inside [`CurrencySelect`](src/components/CurrencySelect.tsx)'s custom code input stops propagation so it closes only the inline editor, not the sheet). [`ThemeContext`](src/contexts/ThemeContext.tsx) supports `light`, `dark`, and `high-contrast`, and [`globals.css`](src/app/globals.css) uses explicit theme-scoped `rgba()` tokens where needed (e.g. `--totals-bar-bg`, `--danger-hover-bg`) instead of `color-mix()` to avoid LightningCSS emitting low-contrast fallbacks. Newer UI copy routes through [`src/lib/messages.tsx`](src/lib/messages.tsx) (plain strings/JSX for static copy and functions for dynamic copy). | Consistent mobile UX, resilient contrast across themes/engines, and a clear path to future localization; no URL sub-routes or deep links per event/tab. |
 
 ## Tech stack
 
-- **[Next.js 16](https://nextjs.org/)** (App Router) — built as a fully static
-  export (`output: 'export'`), so it can be hosted on any static host.
-- **[React 19](https://react.dev/)** with TypeScript.
-- **[Tailwind CSS v4](https://tailwindcss.com/)** for styling.
-- **State**: a single `useReducer` + React Context store (no external state
-  library); split logic uses a Strategy pattern and debts are recomputed
-  live.
-- **Persistence**: browser `localStorage` (with automatic migration of legacy
-  data shapes).
-- **PWA**: a hand-written service worker (`public/sw.js`) plus a web manifest.
-- **Testing**: [Jest](https://jestjs.io/) + ts-jest with `jsdom` and
-  [Testing Library](https://testing-library.com/) for components.
-- **Tooling**: ESLint (flat config) and TypeScript 5.
+- **[Next.js 16](https://nextjs.org/)** (App Router, `output: 'export'`) with Turbopack builds.
+- **[React 19](https://react.dev/)** with TypeScript 5.
+- **[Tailwind CSS v4](https://tailwindcss.com/)** and CSS custom properties across `light`, `dark`, and `high-contrast` themes.
+- **State**: single exported `useReducer` + React Context store ([`AppContext`](src/contexts/AppContext.tsx)), [`ThemeContext`](src/contexts/ThemeContext.tsx), and `useSyncExternalStore` hooks.
+- **Persistence**: browser `localStorage` (4 dedicated keys; automatic migration of legacy pre-events state).
+- **PWA**: hand-written service worker ([`public/sw.js`](public/sw.js)) and web manifest ([`public/manifest.json`](public/manifest.json)).
+- **Testing**: [Jest](https://jestjs.io/) 30 + ts-jest with `jsdom` and [Testing Library](https://testing-library.com/).
+- **Tooling**: ESLint 9 (flat config) and `tsc --noEmit`.
 - **Hosting**: deployed to GitHub Pages via GitHub Actions.
 
 ## Getting started
-
 
 ```bash
 npm install
@@ -134,120 +433,204 @@ npm run dev -- -p 4000      # one-off, then open http://localhost:4000
 PORT=4000 npm run dev       # same, via environment variable
 ```
 
-To make it permanent, edit the `dev` script in
-[package.json](package.json) to `"next dev -p 4000"`. `npm start` (the
-production server) accepts the same `-p` / `PORT` options.
+To test the dev server from a phone on the same LAN, see
+[`allowedDevOrigins`](next.config.ts) and
+[lessons/dev-lan-testing-allowed-origins.md](lessons/dev-lan-testing-allowed-origins.md)
+(Next.js 16 blocks cross-origin dev hydration chunks by default).
 
 ### Previewing the production build
 
-`npm run dev` does not run the service worker or the static export the way
-production does. To exercise the real PWA/offline behavior locally:
+`npm run dev` does not run the service worker or static export the way
+production does. Because `next.config.ts` sets `output: 'export'`, `next start`
+is unavailable — serve `./out` with a static server instead:
 
 ```bash
-npm run build   # static export to ./out (output: 'export')
-npm start       # serve the production build
+npm run build         # static export to ./out (output: 'export')
+npx serve@latest out  # serve the exported static app locally
 ```
 
-The `/settleit` base path is only applied under GitHub Actions, so a local
-build still serves from `/` at `http://localhost:3000`.
+The `/settleit` base path is only applied when `GITHUB_ACTIONS === 'true'`, so a
+local build still serves from `/`.
 
 ## Scripts
 
-| Command                 | Purpose                       |
-| ----------------------- | ----------------------------- |
-| `npm run dev`           | Start the Next.js dev server  |
-| `npm run build`         | Production build (static export to `./out`) |
-| `npm start`             | Run the production build      |
-| `npm run lint`          | Lint with ESLint              |
-| `npm test`              | Run the Jest test suite       |
-| `npx jest --coverage`   | Run the tests with a coverage report |
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the Next.js dev server |
+| `npm run build` | Production build (static export to `./out`) |
+| `npm start` | Defined in `package.json`, but unsupported with `output: 'export'` (use `npx serve@latest out`) |
+| `npm run lint` | Lint with ESLint (flat config) |
+| `npm test` | Run the Jest test suite |
+| `npx jest --coverage` | Run tests with a coverage report |
+| `npx tsc --noEmit` | Run strict TypeScript type-checking |
+| `node --check public/sw.js` | Syntax-check the hand-written service worker |
 
 ## Project structure
 
 ```
+.github/workflows/
+  deploy.yml                GitHub Pages build + deploy workflow
+docs/screenshots/           README screenshots (events, add-expense, summary, settle)
+lessons/                    Durable repo-specific engineering lessons
+public/
+  icons/                    icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png
+  manifest.json             PWA manifest (standalone, any + maskable icons, relative scope)
+  sw.js                     Service worker (settleit-v10: precache + SKIP_WAITING updates)
+  (unused starter SVGs: file.svg, globe.svg, next.svg, vercel.svg, window.svg)
 src/
-  app/              Next.js app router entry points and global styles
-  components/       Presentational + interactive UI
-  contexts/         React context providers (AppContext, ThemeContext)
-  hooks/            Custom hooks
-  lib/              Domain logic, services, and shared utilities
-    messages.tsx    Centralized user-facing strings (i18n-ready)
-    strategies/     Split-calculation strategies
-test/               Jest tests mirroring the src/ layout
+  app/
+    favicon.ico             App favicon
+    globals.css             Design system tokens (light, dark, high-contrast) and layout CSS
+    layout.tsx              Root layout (metadata, viewport, providers, SW/PWA chrome)
+    page.tsx                SPA shell: EventManager or active event 4-tab view + Sheet
+  components/
+    BottomNav.tsx           4-tab bottom navigation bar + center FAB
+    ConfirmDialog.tsx       Reusable accessible confirmation modal
+    CurrencySelect.tsx      ISO 4217 currency select with custom 3-letter code input
+    DebtSummary.tsx         Single- or multi-currency summary cards, debts & settlements
+    EventManager.tsx        Event list, delete, and import entry point (works when empty)
+    ExpenseForm.tsx         Add/edit expense (receipt scan, multi-payer, currency, 4 split modes)
+    ExpenseList.tsx         Expense list with receipt preview and itemized dropdown
+    Header.tsx              Top app bar with brand mark and ThemeToggle
+    InstallPrompt.tsx       beforeinstallprompt & iOS Safari A2HS banner
+    ItemizedSplitEditor.tsx Line-item editor, tax split mode, live reconciliation & preview
+    MoreMenu.tsx            New/switch event, scanner settings, export/import, clear all data
+    NewEventForm.tsx        Create event with default currency (defaults to PHP; optional on stored/imported Event)
+    OfflineBanner.tsx       Offline status bar backed by useOnlineStatus
+    ParticipantManager.tsx  Add/remove participants with removal guards
+    PercentageSplitEditor.tsx Percentage inputs with cent-exact live preview
+    PersonItemBreakdown.tsx Collapsible per-person itemized expense & balance breakdown
+    ScannerSettingsForm.tsx BYOK Gemini/OpenAI API key and model configuration
+    ServiceWorkerRegistration.tsx SW registration, visibility update checks, update banner
+    Sheet.tsx               Modal bottom sheet for event and expense forms
+    ThemeToggle.tsx         Light / dark / high-contrast toggle group
+    icons.tsx               Inline SVG icons
+  contexts/
+    AppContext.tsx          Exported reducer + AppProvider + useApp()
+    ThemeContext.tsx        Theme state, prefers-color-scheme init, theme-color meta sync
+  hooks/
+    useOnlineStatus.ts      SSR-safe navigator.onLine subscription
+    useScannerConfig.ts     SSR-safe scanner config subscription
+  lib/
+    DebtSimplifier.ts       Per-currency net balances & greedy debt settlement
+    EventExportService.ts   Self-contained JSON export/import with sanitization
+    ReceiptScannerService.ts BYOK Gemini & OpenAI REST client + receipt normalization
+    SplitCalculator.ts      SplitStrategy registry and dispatcher
+    StorageService.ts       SSR-safe localStorage adapter + legacy pre-events migration
+    currency.ts             ISO normalization, formatting, and event currency ordering
+    generateId.ts           crypto.randomUUID() with crypto.getRandomValues() fallback
+    messages.tsx            Centralized user-facing copy + plural() helper
+    money.ts                MONEY_EPSILON, roundCents, isMonetaryZero, distributeByWeights
+    participantGuards.ts    Participant removal guards (payer, exclusiveItem, solePercentage)
+    personBreakdown.ts      Per-person itemized breakdown with exact cent reconciliation
+    receiptValidation.ts    Pure validators for itemized receipts and percentage splits
+    scannerSettings.ts      localStorage persistence/snapshots (settleit_scanner_config)
+    types.ts                Shared domain types & DIP interfaces
+    strategies/
+      EqualSplitStrategy.ts
+      ItemizedSplitStrategy.ts
+      ManualSplitStrategy.ts
+      PercentageSplitStrategy.ts
+test/                       28 Jest test suites mirroring src/
 ```
 
 ## Confirmations for destructive actions
 
-Deleting an **event** or removing a **participant** opens a `ConfirmDialog`
-that explains exactly what will be lost (expense counts, receipts, debts).
-The dialog is accessible (`role="dialog"`, `aria-modal`, focus management,
-Escape to cancel, click-outside to dismiss).
+Every destructive action opens [`ConfirmDialog`](src/components/ConfirmDialog.tsx)
+(`role="dialog"`, `aria-modal="true"`, autofocuses the confirm button, closes on
+`Escape` or overlay click):
+
+- **Delete event** ([`EventManager`](src/components/EventManager.tsx)) —
+  confirms event deletion with affected counts.
+- **Remove participant** ([`ParticipantManager`](src/components/ParticipantManager.tsx)) —
+  blocked upfront when [`getParticipantBlockReason`](src/lib/participantGuards.ts)
+  returns `'payer'`, `'exclusiveItem'` (exclusive non-zero item or removing
+  would leave zero assignees across an itemized receipt), or
+  `'solePercentage'`; otherwise shows how many expenses will be rewritten and
+  how debts update.
+- **Delete expense** ([`ExpenseList`](src/components/ExpenseList.tsx)) —
+  confirms removing the named expense and its formatted amount.
+- **Reset event** ([`DebtSummary`](src/components/DebtSummary.tsx)) — warns
+  before clearing all participants, expenses, and payments in the active event.
+- **Delete recorded payment** ([`DebtSummary`](src/components/DebtSummary.tsx)) —
+  confirms removing the specific settlement and formatted currency amount.
+- **Clear all data** ([`MoreMenu`](src/components/MoreMenu.tsx)) — warns that
+  events, receipts, and saved AI scanner API keys will be wiped before clearing
+  `localStorage`, deleting Cache Storage entries, unregistering service workers,
+  and reloading.
 
 ## Internationalization
 
-All user-facing copy for confirmations, participants, expenses, receipts, split
-modes, scanner settings, settlements, and PWA prompts lives in
-[src/lib/messages.tsx](src/lib/messages.tsx). Values that need variables
-(names, counts) are exposed as functions, and a `plural()` helper handles
-English plural forms.
+User-facing copy for confirmations, participants, expenses, currencies, receipts,
+split modes, scanner settings, settlements, per-person breakdowns, and PWA
+prompts lives in [src/lib/messages.tsx](src/lib/messages.tsx). Dynamic strings
+are exposed as functions, and a `plural()` helper handles English plural forms.
 
-To swap in a real i18n library later, replace the `messages` export with a
-hook (e.g. `useMessages()`) that returns the same shape sourced from the
-active locale. Component call sites won't need to change.
+To adopt a full i18n library later, swap the `messages` export for a hook
+(e.g. `useMessages()`) returning the same shape sourced from the active locale.
 
 ## Testing
 
-Tests live under `test/` and use Jest + ts-jest with `jsdom`. Component
-tests use `@testing-library/react`.
+Tests live under `test/` mirroring `src/` and run on Jest 30 + ts-jest with
+`jsdom` and `@testing-library/react`.
 
 ```bash
-npm test                 # run everything once
+npm test                 # run all 28 suites (275 tests) once
 npx jest --watch         # re-run affected tests on change
 npx jest AppProvider     # run a single suite by name
-npx jest --coverage      # full run with a coverage report
+npx jest --coverage      # full run with coverage report
 ```
 
-Coverage covers the reducer and the `AppProvider` hooks, split
-strategies, debt simplification, storage/export services, the messages
-module, ID generation, and the `ConfirmDialog` component (statements and
-lines are both above 95%).
+Current coverage (`npx jest --coverage`, 28 suites / 275 tests):
+
+- **Overall:** ~89.1% statements / ~91.1% lines / ~82.0% branches / ~83.6% functions.
+- **Core domain (`src/lib/`):** ~94.8% statements / ~96.4% lines (`DebtSimplifier`, `SplitCalculator`, `currency`, `generateId`, `money`, and `receiptValidation` at 100% statements).
+- **Split strategies (`src/lib/strategies/`):** ~98.6% statements / 100% lines.
+- **State (`src/contexts/AppContext.tsx`):** ~99.4% statements / ~99.2% lines.
+- **Hooks (`src/hooks/`):** ~92.9% statements / ~92.9% lines.
+- **Components (`src/components/`):** ~83.8% statements / ~86.6% lines.
 
 ## Data & privacy
 
 Settleit stores everything **locally in your browser** — there is no backend,
-no account, and no analytics. Concretely:
+no account, and no analytics. Four `localStorage` keys are used:
 
-- App state (events, participants, expenses, receipts) lives under the
-  `settleit_state` key in `localStorage`; theme and per-event panel state use
-  their own keys.
-- Optional AI receipt scanning stores your Gemini or OpenAI API key and model
-  choice under a separate `settleit_scanner_config` key in `localStorage`,
-  which is **never included** in exported event JSON. When you scan a receipt,
-  the image is sent directly from your browser to the provider you chose.
-- Receipt images are downscaled and embedded as base64 in the exported data,
-  so an exported event is fully self-contained.
+| Key | Purpose | Included in event export? |
+| --- | --- | --- |
+| `settleit_state` | Events, participants, expenses, splits, payments, and base64 receipt images | Selected event only |
+| `settleit_scanner_config` | BYOK AI vision provider, API key, and model ID | **No** |
+| `settleit_theme` | Active theme (`light`, `dark`, or `high-contrast`) | No |
+| `settleit_install_dismissed` | Persists dismissal of the PWA install prompt | No |
+
+- When you scan a receipt, the downscaled image is sent directly from your
+  browser over HTTPS to the Gemini or OpenAI endpoint you configured.
+- Exported event JSON embeds downscaled receipt images so backups stay
+  self-contained.
 - **Back up or move data** with **More → Export this event** (JSON), and
-  restore it with **Import event** on any device.
-- **Clear everything** with **More → Clear all data**, which also drops the
-  cache and unregisters the service worker.
+  restore it with **Import event** on **Your Events** or under **More**.
+- **Clear everything** with **More → Clear all data**, which calls
+  `localStorage.clear()`, deletes Cache Storage entries, unregisters service
+  workers, and reloads the page.
 
 Because data is device-local, it is **not synced across devices or browsers** —
 use export/import to move it.
 
 ## Deployment
 
-The app is a fully static export (`output: 'export'`), so it can be served
-from any static host. This repo ships to **GitHub Pages** via GitHub Actions:
+The app is a fully static export (`output: 'export'`) hosted on **GitHub Pages**
+via [.github/workflows/deploy.yml](.github/workflows/deploy.yml):
 
-- Pushing to `main` runs
-  [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which builds,
-  exports to `./out`, and publishes to Pages.
-- Under GitHub Actions the build sets `basePath` / `assetPrefix` to
-  `/settleit` (see [next.config.ts](next.config.ts)); local builds serve
-  from `/`.
+- Pushing to `main` (or triggering `workflow_dispatch`) builds on Node 22 with
+  `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true` and `npm ci` wrapped in
+  `nick-fields/retry` (3 attempts), uploads `./out`, and deploys to Pages.
+- Under GitHub Actions (`GITHUB_ACTIONS === 'true'`),
+  [next.config.ts](next.config.ts) sets `basePath: '/settleit'`,
+  `assetPrefix: '/settleit/'`, and `NEXT_PUBLIC_BASE_PATH: '/settleit'`; local
+  builds serve from `/`.
+- See [lessons/deploy-github-pages-ci.md](lessons/deploy-github-pages-ci.md)
+  before modifying the workflow or `next.config.ts`.
 
-To deploy elsewhere, run `npm run build` and serve the generated `out/`
-directory as static files.
+To deploy elsewhere, run `npm run build` and serve `out/` as static files.
 
 ## Known limitations & roadmap
 
@@ -255,21 +638,24 @@ directory as static files.
   move it.
 - **`localStorage` limits.** Events with many receipt images can approach
   browser storage quotas; saves fail silently if the quota is exceeded.
+- **No automatic exchange-rate conversion.** By design, each currency is
+  summarized and settled independently.
 - **Debt simplification is greedy**, not the (NP-hard) globally minimal set —
   deterministic and usually optimal for realistic group sizes.
-- **English only** for now, though all copy is centralized and i18n-ready.
-- **Split modes**: equal, by item (with proportional or equal tax), manual
-  amount, and percentage are all supported. Receipt scanning requires an
-  internet connection and your own Gemini or OpenAI API key.
+- **English only** for now, though copy is centralized and i18n-ready in
+  [`src/lib/messages.tsx`](src/lib/messages.tsx).
+- **AI receipt scanning requires internet access and a BYOK API key** (Google
+  Gemini or OpenAI); manual entry works completely offline.
 
 ## Contributing
 
 Issues and pull requests are welcome. Before opening a PR:
 
-- Run `npm test` and `npm run lint` — both must pass.
-- Follow the conventions in [handoff.md](handoff.md) (layering rules, one
-  source of truth for state, and routing every user-facing string through
-  [src/lib/messages.tsx](src/lib/messages.tsx)).
+- Run `node --check public/sw.js`, `npx tsc --noEmit`, `npm test`,
+  `npm run lint`, and `npm run build` — all must pass.
+- Follow the conventions in [handoff.md](handoff.md) and [AGENTS.md](AGENTS.md)
+  (layering rules, one source of truth for state, and routing new user-facing
+  copy through [src/lib/messages.tsx](src/lib/messages.tsx)).
 - Add or update tests for any non-trivial logic.
 
 ## License
