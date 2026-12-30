@@ -191,7 +191,7 @@ describe('ExpenseForm', () => {
 
   it('auto-scans an uploaded receipt with a saved key and submits exact cent splits', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
 
     const geminiBody = {
       candidates: [
@@ -408,7 +408,7 @@ describe('ExpenseForm', () => {
 
   it('disables scanning while offline and ignores stale scan cancellation', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
 
     const originalOnLine = navigator.onLine;
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
@@ -483,7 +483,7 @@ describe('ExpenseForm', () => {
 
   it('prompts for recapture, delete, or retain on unreadable receipts, blocks save, and deletes cleanly', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     const unreadableScanner = {
       scan: jest.fn().mockRejectedValue(new ReceiptScanError('unreadableReceipt')),
     };
@@ -536,7 +536,7 @@ describe('ExpenseForm', () => {
 
   it('recaptures an unreadable receipt and populates items when replacement scan succeeds', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     const clickSpy = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
     const scanner = {
       scan: jest
@@ -583,7 +583,7 @@ describe('ExpenseForm', () => {
 
   it('retains an unreadable receipt, enforces manual named items across re-scan cancel, and saves image with breakdown', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     const scanner = {
       scan: jest
         .fn()
@@ -679,7 +679,7 @@ describe('ExpenseForm', () => {
 
   it('preserves unreadable prompt state when a replacement image fails to decode', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     const unreadableScanner = {
       scan: jest.fn().mockRejectedValue(new ReceiptScanError('unreadableReceipt')),
     };
@@ -729,7 +729,7 @@ describe('ExpenseForm', () => {
 
   it('omits aria-describedby on receipt input when API key is removed during unreadable prompt', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     const unreadableScanner = {
       scan: jest.fn().mockRejectedValue(new ReceiptScanError('unreadableReceipt')),
     };
@@ -800,7 +800,7 @@ describe('ExpenseForm', () => {
 
   it('auto-selects the detected currency from a scanned receipt', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     const usdScanner = {
       scan: jest.fn().mockResolvedValue({
         merchant: 'NYC Diner',
@@ -883,7 +883,7 @@ describe('ExpenseForm', () => {
 
   it('closes custom currency mode when receipt scan detects a currency and honors allowEmpty on events with defaultCurrency', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     const phpScanner = {
       scan: jest.fn().mockResolvedValue({
         merchant: 'Bistro',
@@ -1001,7 +1001,7 @@ describe('ExpenseForm', () => {
 
   it('uses latest currency from activeCurrencyRef when an in-flight scan resolves without currency', async () => {
     const restoreImage = mockImageProcessing();
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
     let resolveScan!: (value: {
       merchant: string;
       items: Array<{ name: string; amount: number }>;

@@ -3,7 +3,7 @@ import type { ReceiptScannerConfig, VisionProvider } from './types';
 export const SCANNER_STORAGE_KEY = 'settleit_scanner_config';
 
 export const DEFAULT_VISION_MODELS: Record<VisionProvider, string> = {
-  gemini: 'gemini-3.6-flash',
+  gemini: 'gemini-3.8-flash',
   openai: 'gpt-4o-mini',
 };
 

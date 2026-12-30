@@ -20,6 +20,7 @@ describe('StorageService', () => {
         createdAt: 1000,
         participants: [{ id: 'a', name: 'Alice' }],
         expenses: [],
+        payments: [],
       }],
       activeEventId: '1',
     };
@@ -45,6 +46,7 @@ describe('StorageService', () => {
     expect(loaded!.events[0].name).toBe('My Event');
     expect(loaded!.events[0].participants).toHaveLength(1);
     expect(loaded!.events[0].expenses).toHaveLength(1);
+    expect(loaded!.events[0].payments).toEqual([]);
     expect(loaded!.activeEventId).toBe(loaded!.events[0].id);
   });
 
