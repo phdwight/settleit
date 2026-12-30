@@ -3,6 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { ReceiptBreakdown, ReceiptItem, TaxSplitMode, User } from '@/lib/types';
 import { generateId } from '@/lib/generateId';
+import { formatAmount } from '@/lib/currency';
 import { isMonetaryZero, roundCents } from '@/lib/money';
 import { validateItemizedBreakdown } from '@/lib/receiptValidation';
 import { ItemizedSplitStrategy } from '@/lib/strategies/ItemizedSplitStrategy';
@@ -12,6 +13,7 @@ import { messages } from '@/lib/messages';
 interface ItemizedSplitEditorProps {
   participants: User[];
   totalAmount: number;
+  currency?: string;
   items: ReceiptItem[];
   tax: string;
   taxSplitMode: TaxSplitMode;
@@ -27,6 +29,7 @@ const strategy = new ItemizedSplitStrategy();
 export function ItemizedSplitEditor({
   participants,
   totalAmount,
+  currency,
   items,
   tax,
   taxSplitMode,
@@ -317,25 +320,25 @@ export function ItemizedSplitEditor({
               ? `! ${messages.receipt.negativeTaxWarning}`
               : validation.isBalanced
                 ? `✓ ${messages.receipt.matchesTotal}`
-                : `${messages.receipt.differenceLabel}: ${validation.difference > 0 ? '+' : ''}${validation.difference.toFixed(2)}`}
+                : `${messages.receipt.differenceLabel}: ${validation.difference > 0 ? '+' : ''}${formatAmount(validation.difference, currency)}`}
           </span>
         </div>
         <div className="reconciliation-grid">
           <div>
             <span className="text-[var(--muted)]">{messages.receipt.itemsSubtotalLabel}</span>
-            <span className="font-mono">{validation.itemsSubtotal.toFixed(2)}</span>
+            <span className="font-mono">{formatAmount(validation.itemsSubtotal, currency)}</span>
           </div>
           <div>
             <span className="text-[var(--muted)]">{messages.receipt.taxLabel}</span>
-            <span className="font-mono">{validation.tax.toFixed(2)}</span>
+            <span className="font-mono">{formatAmount(validation.tax, currency)}</span>
           </div>
           <div>
             <span className="text-[var(--muted)]">{messages.receipt.computedVsTotalLabel}</span>
-            <span className="font-mono">{validation.computedTotal.toFixed(2)}</span>
+            <span className="font-mono">{formatAmount(validation.computedTotal, currency)}</span>
           </div>
           <div>
             <span className="text-[var(--muted)]">{messages.receipt.targetTotalLabel}</span>
-            <span className="font-mono">{validation.targetTotal.toFixed(2)}</span>
+            <span className="font-mono">{formatAmount(validation.targetTotal, currency)}</span>
           </div>
         </div>
 
@@ -348,14 +351,14 @@ export function ItemizedSplitEditor({
                   onClick={handleAddDiffToTax}
                   className="btn btn-ghost btn-sm"
                 >
-                  {messages.receipt.addDiffToTax(validation.difference.toFixed(2))}
+                  {messages.receipt.addDiffToTax(formatAmount(validation.difference, currency))}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleAddDiffAsItem(messages.receipt.diffItemName)}
                   className="btn btn-ghost btn-sm"
                 >
-                  {messages.receipt.addDiffAsItem(validation.difference.toFixed(2))}
+                  {messages.receipt.addDiffAsItem(formatAmount(validation.difference, currency))}
                 </button>
               </>
             ) : (
@@ -364,7 +367,7 @@ export function ItemizedSplitEditor({
                 onClick={() => handleAddDiffAsItem(messages.receipt.discountItemName)}
                 className="btn btn-ghost btn-sm"
               >
-                {messages.receipt.addDiffAsDiscount(validation.difference.toFixed(2))}
+                {messages.receipt.addDiffAsDiscount(formatAmount(validation.difference, currency))}
               </button>
             )}
             {validation.computedTotal > 0 && (
@@ -373,7 +376,7 @@ export function ItemizedSplitEditor({
                 onClick={() => onTotalChange(validation.computedTotal.toFixed(2))}
                 className="btn btn-ghost btn-sm"
               >
-                {messages.receipt.updateTotalToComputed(validation.computedTotal.toFixed(2))}
+                {messages.receipt.updateTotalToComputed(formatAmount(validation.computedTotal, currency))}
               </button>
             )}
           </div>
@@ -386,8 +389,8 @@ export function ItemizedSplitEditor({
             <span className="font-semibold">{messages.receipt.splitPreviewHeading}</span>
             <span className="font-mono">
               {messages.receipt.splitPreviewTotal(
-                previewSum.toFixed(2),
-                totalAmount.toFixed(2)
+                formatAmount(previewSum, currency),
+                formatAmount(totalAmount, currency)
               )}
               {isMonetaryZero(previewSum - roundCents(totalAmount)) && ' ✓'}
             </span>
@@ -395,7 +398,7 @@ export function ItemizedSplitEditor({
           <div className="flex flex-wrap gap-1.5">
             {previewSplits.map(split => (
               <span key={split.userId} className="split-chip">
-                {getName(split.userId)}: <span className="font-mono">{split.amount.toFixed(2)}</span>
+                {getName(split.userId)}: <span className="font-mono">{formatAmount(split.amount, currency)}</span>
               </span>
             ))}
           </div>

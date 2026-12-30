@@ -1,8 +1,66 @@
-import type { Expense, Debt, User, Payment } from './types';
-import { roundCents, MONEY_EPSILON } from './money';
+import type { CurrencySummaryGroup, Debt, Expense, Payment, User } from './types';
+import { getCurrencyKey, getEventCurrencyKeys } from './currency';
+import { isMonetaryZero, MONEY_EPSILON, roundCents } from './money';
 
 export class DebtSimplifier {
-  simplify(expenses: Expense[], participants: User[], payments: Payment[] = []): Debt[] {
+  simplifyByCurrency(
+    expenses: Expense[],
+    participants: User[],
+    payments: Payment[] = [],
+    defaultCurrency?: string
+  ): CurrencySummaryGroup[] {
+    const currencyKeys = getEventCurrencyKeys(expenses, payments, defaultCurrency);
+    if (currencyKeys.length === 0) return [];
+
+    return currencyKeys.map(currencyKey => {
+      const groupExpenses = expenses.filter(
+        expense => getCurrencyKey(expense.currency) === currencyKey
+      );
+      const groupPayments = payments.filter(
+        payment => getCurrencyKey(payment.currency) === currencyKey
+      );
+      const rawTotal = groupExpenses.reduce(
+        (sum, expense) =>
+          sum + (typeof expense.amount === 'number' && Number.isFinite(expense.amount) ? expense.amount : 0),
+        0
+      );
+      const totalSpent = isMonetaryZero(rawTotal) ? 0 : roundCents(rawTotal);
+      const currency = currencyKey || undefined;
+      const debts = this.simplifySingleCurrency(
+        groupExpenses,
+        participants,
+        groupPayments,
+        currency
+      );
+
+      return {
+        currencyKey,
+        currency,
+        expenses: groupExpenses,
+        payments: groupPayments,
+        totalSpent,
+        debts,
+      };
+    });
+  }
+
+  simplify(
+    expenses: Expense[],
+    participants: User[],
+    payments: Payment[] = [],
+    defaultCurrency?: string
+  ): Debt[] {
+    return this.simplifyByCurrency(expenses, participants, payments, defaultCurrency).flatMap(
+      group => group.debts
+    );
+  }
+
+  private simplifySingleCurrency(
+    expenses: Expense[],
+    participants: User[],
+    payments: Payment[],
+    currency?: string
+  ): Debt[] {
     if (!participants?.length || !expenses?.length) return [];
     // Compute net balance for each user (positive = owed money, negative = owes money)
     const balance: Record<string, number> = {};
@@ -51,7 +109,12 @@ export class DebtSimplifier {
       const roundedSettled = roundCents(settled);
 
       if (roundedSettled > MONEY_EPSILON) {
-        debts.push({ from: debt.id, to: credit.id, amount: roundedSettled });
+        debts.push({
+          from: debt.id,
+          to: credit.id,
+          amount: roundedSettled,
+          ...(currency ? { currency } : {}),
+        });
       }
 
       credit.amount = roundCents(credit.amount - settled);

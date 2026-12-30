@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
+import { formatAmount, getCurrencyKey, getEventCurrencyKeys } from '@/lib/currency';
 import { isMonetaryZero, roundCents } from '@/lib/money';
 import { messages } from '@/lib/messages';
 import {
@@ -14,24 +15,24 @@ function formatPercent(value: number): string {
   return Number(roundCents(value).toFixed(2)).toString();
 }
 
-function formatExpenseMeta(line: PersonBreakdownLine): string {
+function formatExpenseMeta(line: PersonBreakdownLine, currency?: string): string {
   const hasFullAmount =
     typeof line.fullAmount === 'number' && Number.isFinite(line.fullAmount);
-  const fullFormatted = hasFullAmount ? line.fullAmount!.toFixed(2) : undefined;
+  const fullFormatted = hasFullAmount ? formatAmount(line.fullAmount!, currency) : undefined;
   const differsFromFull =
     hasFullAmount && !isMonetaryZero(line.amount - line.fullAmount!);
 
   if (line.splitType === 'equal') {
     return messages.personBreakdown.equalExpenseMeta(
       line.sharedCount ?? 1,
-      fullFormatted ?? line.amount.toFixed(2)
+      fullFormatted ?? formatAmount(line.amount, currency)
     );
   }
 
   if (line.splitType === 'percentage' && line.percentage !== undefined) {
     return messages.personBreakdown.percentageExpenseMeta(
       formatPercent(line.percentage),
-      fullFormatted ?? line.amount.toFixed(2)
+      fullFormatted ?? formatAmount(line.amount, currency)
     );
   }
 
@@ -58,10 +59,19 @@ function getSummarySubtitle(person: PersonBreakdown): string {
 
 interface PersonItemBreakdownListProps {
   breakdowns: PersonBreakdown[];
+  currency?: string;
+  embedded?: boolean;
+  showCurrencyBadge?: boolean;
 }
 
-function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
+function PersonItemBreakdownList({
+  breakdowns,
+  currency,
+  embedded = false,
+  showCurrencyBadge = false,
+}: PersonItemBreakdownListProps) {
   const baseId = useId();
+  const headingId = `${baseId}-heading`;
   const detailsRefs = useRef<Map<string, HTMLDetailsElement>>(new Map());
   const currentIdsKey = breakdowns.map(person => person.userId).join('\0');
   const [trackedIdsKey, setTrackedIdsKey] = useState(currentIdsKey);
@@ -106,29 +116,42 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
     });
   };
 
-  return (
-    <section className="card" aria-labelledby="person-breakdown-heading">
+  const badgeLabel = showCurrencyBadge
+    ? currency ?? messages.currency.unspecifiedBadge
+    : undefined;
+
+  const toggleAllButton = breakdowns.length > 1 && (
+    <button
+      type="button"
+      onClick={handleToggleAll}
+      className="btn btn-sm btn-ghost flex-shrink-0"
+      aria-expanded={allOpen}
+      aria-controls={panelIds}
+    >
+      {allOpen
+        ? messages.personBreakdown.collapseAll
+        : messages.personBreakdown.expandAll}
+    </button>
+  );
+
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-2 mb-4">
-        <h2
-          id="person-breakdown-heading"
-          className="section-title min-w-0"
-          style={{ marginBottom: 0 }}
-        >
-          {messages.personBreakdown.heading}
-        </h2>
-        {breakdowns.length > 1 && (
-          <button
-            type="button"
-            onClick={handleToggleAll}
-            className="btn btn-sm btn-ghost flex-shrink-0"
-            aria-expanded={allOpen}
-            aria-controls={panelIds}
+        {embedded ? (
+          <h4 id={headingId} className="currency-breakdown-heading min-w-0">
+            {messages.personBreakdown.heading}
+          </h4>
+        ) : (
+          <h2
+            id={headingId}
+            className="section-title min-w-0"
+            style={{ marginBottom: 0 }}
           >
-            {allOpen
-              ? messages.personBreakdown.collapseAll
-              : messages.personBreakdown.expandAll}
-          </button>
+            <span>{messages.personBreakdown.heading}</span>
+            {badgeLabel && <span className="currency-badge ml-2">{badgeLabel}</span>}
+          </h2>
         )}
+        {toggleAllButton}
       </div>
 
       <div className="person-breakdown-list">
@@ -148,9 +171,13 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                 : 'settled';
           const balanceLabel =
             balanceState === 'owes'
-              ? messages.personBreakdown.owesStatus(Math.abs(person.netBalance).toFixed(2))
+              ? messages.personBreakdown.owesStatus(
+                  formatAmount(Math.abs(person.netBalance), currency)
+                )
               : balanceState === 'owed'
-                ? messages.personBreakdown.owedStatus(person.netBalance.toFixed(2))
+                ? messages.personBreakdown.owedStatus(
+                    formatAmount(person.netBalance, currency)
+                  )
                 : messages.personBreakdown.settledStatus;
 
           return (
@@ -173,7 +200,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                   <span className="person-breakdown-subtitle">{subtitle}</span>
                 </span>
                 <span className="person-breakdown-total">
-                  {person.totalShare.toFixed(2)}
+                  {formatAmount(person.totalShare, currency)}
                 </span>
               </summary>
 
@@ -201,11 +228,11 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                                 {group.expenseDescription}
                               </span>
                               <span className="person-breakdown-line-meta">
-                                {formatExpenseMeta(singleExpenseLine)}
+                                {formatExpenseMeta(singleExpenseLine, currency)}
                               </span>
                             </div>
                             <span className="person-breakdown-amount">
-                              {group.totalShare.toFixed(2)}
+                              {formatAmount(group.totalShare, currency)}
                             </span>
                           </li>
                         );
@@ -221,7 +248,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                               {group.expenseDescription}
                             </span>
                             <span className="person-breakdown-amount person-breakdown-group-total">
-                              {group.totalShare.toFixed(2)}
+                              {formatAmount(group.totalShare, currency)}
                             </span>
                           </div>
                           <ul className="person-breakdown-lines" role="list">
@@ -240,7 +267,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                                       </span>
                                     </span>
                                     <span className="person-breakdown-amount person-breakdown-amount-subtle">
-                                      {line.amount.toFixed(2)}
+                                      {formatAmount(line.amount, currency)}
                                     </span>
                                   </li>
                                 );
@@ -258,7 +285,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                                       </span>
                                     </span>
                                     <span className="person-breakdown-amount person-breakdown-amount-subtle">
-                                      {line.amount.toFixed(2)}
+                                      {formatAmount(line.amount, currency)}
                                     </span>
                                   </li>
                                 );
@@ -279,13 +306,13 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                                         <span className="person-breakdown-line-meta">
                                           {messages.personBreakdown.sharedItemMeta(
                                             line.sharedCount!,
-                                            line.fullAmount.toFixed(2)
+                                            formatAmount(line.fullAmount, currency)
                                           )}
                                         </span>
                                       )}
                                   </div>
                                   <span className="person-breakdown-amount">
-                                    {line.amount.toFixed(2)}
+                                    {formatAmount(line.amount, currency)}
                                   </span>
                                 </li>
                               );
@@ -302,7 +329,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                     <div className="person-breakdown-footer-row">
                       <dt>{messages.personBreakdown.totalShareLabel}</dt>
                       <dd className="person-breakdown-amount">
-                        {person.totalShare.toFixed(2)}
+                        {formatAmount(person.totalShare, currency)}
                       </dd>
                     </div>
                     {hasReconciliation && (
@@ -311,7 +338,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                           <div className="person-breakdown-footer-row">
                             <dt>{messages.personBreakdown.paidLabel}</dt>
                             <dd className="person-breakdown-amount">
-                              {person.totalPaid.toFixed(2)}
+                              {formatAmount(person.totalPaid, currency)}
                             </dd>
                           </div>
                         )}
@@ -319,7 +346,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                           <div className="person-breakdown-footer-row">
                             <dt>{messages.personBreakdown.settlementsPaidLabel}</dt>
                             <dd className="person-breakdown-amount">
-                              {person.settlementsPaid.toFixed(2)}
+                              {formatAmount(person.settlementsPaid, currency)}
                             </dd>
                           </div>
                         )}
@@ -327,7 +354,7 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
                           <div className="person-breakdown-footer-row">
                             <dt>{messages.personBreakdown.settlementsReceivedLabel}</dt>
                             <dd className="person-breakdown-amount">
-                              {person.settlementsReceived.toFixed(2)}
+                              {formatAmount(person.settlementsReceived, currency)}
                             </dd>
                           </div>
                         )}
@@ -348,21 +375,90 @@ function PersonItemBreakdownList({ breakdowns }: PersonItemBreakdownListProps) {
           );
         })}
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="currency-summary-breakdown" role="group" aria-labelledby={headingId}>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <section className="card" aria-labelledby={headingId}>
+      {body}
     </section>
   );
 }
 
-export function PersonItemBreakdown() {
-  const { participants, expenses, payments } = useApp();
+interface PersonItemBreakdownProps {
+  currency?: string;
+  embedded?: boolean;
+}
 
-  const breakdowns = useMemo(
-    () => buildPersonBreakdowns(participants, expenses, payments),
-    [participants, expenses, payments]
-  );
+export function PersonItemBreakdown({ currency, embedded = false }: PersonItemBreakdownProps) {
+  const { activeEvent, participants, expenses, payments } = useApp();
 
-  if (expenses.length === 0 || breakdowns.length === 0) {
+  const sections = useMemo(() => {
+    const keys =
+      currency !== undefined
+        ? [getCurrencyKey(currency)]
+        : getEventCurrencyKeys(expenses, payments, activeEvent?.defaultCurrency);
+
+    return keys
+      .map(currencyKey => {
+        const scopedExpenses = expenses.filter(
+          expense => getCurrencyKey(expense.currency) === currencyKey
+        );
+        if (scopedExpenses.length === 0) return null;
+        const scopedPayments = payments.filter(
+          payment => getCurrencyKey(payment.currency) === currencyKey
+        );
+        const breakdowns = buildPersonBreakdowns(
+          participants,
+          scopedExpenses,
+          scopedPayments
+        );
+        if (breakdowns.length === 0) return null;
+        return {
+          currencyKey,
+          currency: currencyKey || undefined,
+          breakdowns,
+        };
+      })
+      .filter((section): section is NonNullable<typeof section> => section !== null);
+  }, [activeEvent?.defaultCurrency, currency, expenses, participants, payments]);
+
+  if (sections.length === 0) {
     return null;
   }
 
-  return <PersonItemBreakdownList breakdowns={breakdowns} />;
+  if (sections.length === 1) {
+    const section = sections[0];
+    return (
+      <PersonItemBreakdownList
+        key={`${activeEvent?.id ?? ''}-${section.currencyKey}`}
+        breakdowns={section.breakdowns}
+        currency={section.currency}
+        embedded={embedded}
+        showCurrencyBadge={!embedded && Boolean(section.currency)}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {sections.map(section => (
+        <PersonItemBreakdownList
+          key={`${activeEvent?.id ?? ''}-${section.currencyKey}`}
+          breakdowns={section.breakdowns}
+          currency={section.currency}
+          embedded={embedded}
+          showCurrencyBadge
+        />
+      ))}
+    </div>
+  );
 }

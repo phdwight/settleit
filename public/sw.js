@@ -1,4 +1,4 @@
-const CACHE_NAME = 'settleit-v8';
+const CACHE_NAME = 'settleit-v9';
 const CORE_ASSETS = [
   './manifest.json',
   './icons/icon-192.png',

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
 import { TrashIcon, UploadIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { getEventCurrencyKeys, normalizeCurrency } from '@/lib/currency';
 import { messages } from '@/lib/messages';
 
 interface EventManagerProps {
@@ -70,20 +71,36 @@ export function EventManager({ onEventImported }: EventManagerProps) {
         <p className="empty-state">{messages.events.emptyState}</p>
       ) : (
         <ul className="space-y-3" role="list">
-          {[...events].sort((a, b) => b.createdAt - a.createdAt).map(event => (
-            <li key={event.id} className="event-card">
-              <button
-                className="event-card-body"
-                onClick={() => {
-                  setImportError('');
-                  selectEvent(event.id);
-                }}
-              >
-                <span className="event-name">{event.name}</span>
-                <span className="event-meta">
-                  {event.participants.length} people · {event.expenses.length} expenses
-                </span>
-              </button>
+          {[...events].sort((a, b) => b.createdAt - a.createdAt).map(event => {
+            const eventPayments = event.payments ?? [];
+            const eventCodes = getEventCurrencyKeys(
+              event.expenses,
+              eventPayments,
+              event.defaultCurrency
+            ).filter(Boolean);
+            const defaultCode = normalizeCurrency(event.defaultCurrency);
+            const displayedCodes =
+              eventCodes.length > 0
+                ? eventCodes
+                : event.expenses.length === 0 && eventPayments.length === 0 && defaultCode
+                  ? [defaultCode]
+                  : [];
+
+            return (
+              <li key={event.id} className="event-card">
+                <button
+                  className="event-card-body"
+                  onClick={() => {
+                    setImportError('');
+                    selectEvent(event.id);
+                  }}
+                >
+                  <span className="event-name">{event.name}</span>
+                  <span className="event-meta">
+                    {event.participants.length} people · {event.expenses.length} expenses
+                    {displayedCodes.length > 0 && ` · ${displayedCodes.join(', ')}`}
+                  </span>
+                </button>
               <button
                 onClick={() => setPendingDeletion(event.id)}
                 className="icon-btn icon-btn-danger flex-shrink-0"
@@ -91,8 +108,9 @@ export function EventManager({ onEventImported }: EventManagerProps) {
               >
                 <TrashIcon className="w-4 h-4" />
               </button>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
 

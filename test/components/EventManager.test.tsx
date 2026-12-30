@@ -112,4 +112,67 @@ describe('EventManager', () => {
     expect(screen.getByText('Boracay Trip')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import event' })).toBeInTheDocument();
   });
+
+  it('shows defaultCurrency only on empty events and does not crash when legacy events omit payments', () => {
+    const emptyWithDefault: Event = {
+      id: 'evt-empty',
+      name: 'Tokyo Trip',
+      defaultCurrency: 'JPY',
+      createdAt: 3000,
+      participants: [],
+      expenses: [],
+      payments: [],
+    };
+    const untaggedWithDefault: Event = {
+      id: 'evt-untagged',
+      name: 'Legacy Dinner',
+      defaultCurrency: 'PHP',
+      createdAt: 2000,
+      participants: [{ id: 'u1', name: 'Alice' }],
+      expenses: [
+        {
+          id: 'e1',
+          description: 'Food',
+          amount: 100,
+          paidBy: [{ userId: 'u1', amount: 100 }],
+          splitType: 'equal',
+          splits: [{ userId: 'u1', amount: 100 }],
+          createdAt: 1,
+        },
+      ],
+      payments: [],
+    };
+    const missingPayments = {
+      id: 'evt-no-payments',
+      name: 'Old Event',
+      defaultCurrency: 'USD',
+      createdAt: 1000,
+      participants: [],
+      expenses: [],
+    } as unknown as Event;
+
+    localStorage.setItem(
+      'settleit_state',
+      JSON.stringify({
+        events: [emptyWithDefault, untaggedWithDefault, missingPayments],
+        activeEventId: null,
+      })
+    );
+
+    render(
+      <AppProvider>
+        <EventManager />
+      </AppProvider>
+    );
+
+    expect(screen.getByText('Tokyo Trip').closest('button')).toHaveTextContent(
+      '0 people · 0 expenses · JPY'
+    );
+    expect(screen.getByText('Legacy Dinner').closest('button')).toHaveTextContent(
+      /^Legacy Dinner1 people · 1 expenses$/
+    );
+    expect(screen.getByText('Old Event').closest('button')).toHaveTextContent(
+      '0 people · 0 expenses · USD'
+    );
+  });
 });

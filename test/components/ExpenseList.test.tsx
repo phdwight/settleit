@@ -172,4 +172,55 @@ describe('ExpenseList receipt breakdown dropdown', () => {
 
     expect(within(breakdownList).queryByText('Tax & fees')).not.toBeInTheDocument();
   });
+
+  it('displays currency badges and formats amounts using each expense currency', async () => {
+    const user = userEvent.setup();
+    const expenses: Expense[] = [
+      {
+        id: 'e-php',
+        description: 'Jollibee',
+        amount: 500,
+        currency: 'PHP',
+        paidBy: [{ userId: 'u1', amount: 500 }],
+        splitType: 'itemized',
+        splits: [
+          { userId: 'u1', amount: 300 },
+          { userId: 'u2', amount: 200 },
+        ],
+        receiptBreakdown: {
+          items: [
+            { id: 'i1', name: 'Chickenjoy', amount: 450, assignedTo: ['u1', 'u2'] },
+          ],
+          tax: 50,
+          taxSplitMode: 'proportional',
+          receiptTotal: 500,
+        },
+        createdAt: 1000,
+      },
+      {
+        id: 'e-usd',
+        description: 'Airport Lounge',
+        amount: 40,
+        currency: 'USD',
+        paidBy: [{ userId: 'u2', amount: 40 }],
+        splitType: 'equal',
+        splits: [
+          { userId: 'u1', amount: 20 },
+          { userId: 'u2', amount: 20 },
+        ],
+        createdAt: 2000,
+      },
+    ];
+
+    renderWithExpenses(expenses);
+    expect(screen.getByText('USD')).toBeInTheDocument();
+    expect(screen.getByText('$40.00')).toBeInTheDocument();
+    expect(screen.getByText('PHP')).toBeInTheDocument();
+    expect(screen.getByText('₱500.00')).toBeInTheDocument();
+
+    const phpSummary = screen.getByText('1 item · Tax & fees: ₱50.00');
+    await user.click(phpSummary);
+    expect(screen.getByText('₱450.00')).toBeInTheDocument();
+    expect(screen.getByText('₱50.00')).toBeInTheDocument();
+  });
 });

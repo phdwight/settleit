@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import type { User } from '@/lib/types';
+import { formatAmount } from '@/lib/currency';
 import { distributeByWeights, roundCents } from '@/lib/money';
 import { PercentageSplitStrategy } from '@/lib/strategies/PercentageSplitStrategy';
 import { validatePercentages } from '@/lib/receiptValidation';
@@ -10,6 +11,7 @@ import { messages } from '@/lib/messages';
 interface PercentageSplitEditorProps {
   participants: User[];
   totalAmount: number;
+  currency?: string;
   percentages: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
   error?: string;
@@ -20,6 +22,7 @@ const strategy = new PercentageSplitStrategy();
 export function PercentageSplitEditor({
   participants,
   totalAmount,
+  currency,
   percentages,
   onChange,
   error,
@@ -113,8 +116,8 @@ export function PercentageSplitEditor({
       <div className="space-y-2">
         {participants.map(p => (
           <div key={p.id} className="flex items-center gap-2">
-            <span className="w-24 text-sm truncate">{p.name}</span>
-            <div className="relative flex-1">
+            <span className="w-20 shrink-0 text-sm truncate">{p.name}</span>
+            <div className="relative flex-1 min-w-0">
               <input
                 type="number"
                 inputMode="decimal"
@@ -132,8 +135,8 @@ export function PercentageSplitEditor({
                 %
               </span>
             </div>
-            <span className="w-20 text-right text-xs font-mono text-[var(--text-secondary)]">
-              = {(previewByUser[p.id] ?? 0).toFixed(2)}
+            <span className="shrink-0 whitespace-nowrap min-w-[4.5rem] text-right text-xs font-mono text-[var(--text-secondary)]">
+              = {formatAmount(previewByUser[p.id] ?? 0, currency)}
             </span>
           </div>
         ))}

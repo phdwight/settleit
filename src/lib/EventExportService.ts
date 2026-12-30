@@ -1,4 +1,5 @@
-import type { Event, Expense, ReceiptBreakdown, ReceiptItem } from './types';
+import type { Event, Expense, Payment, ReceiptBreakdown, ReceiptItem } from './types';
+import { normalizeCurrency } from './currency';
 import { generateId } from './generateId';
 import { roundCents } from './money';
 
@@ -54,15 +55,38 @@ function sanitizeReceiptBreakdown(raw: unknown): ReceiptBreakdown | undefined {
 }
 
 function sanitizeExpense(expense: Expense): Expense {
-  if (!('receiptBreakdown' in expense) || expense.receiptBreakdown === undefined) {
-    return expense;
-  }
-  const sanitized = sanitizeReceiptBreakdown(expense.receiptBreakdown);
   const next: Expense = { ...expense };
-  if (sanitized) {
-    next.receiptBreakdown = sanitized;
-  } else {
-    delete next.receiptBreakdown;
+
+  if ('currency' in next) {
+    const currency = normalizeCurrency(next.currency);
+    if (currency) {
+      next.currency = currency;
+    } else {
+      delete next.currency;
+    }
+  }
+
+  if ('receiptBreakdown' in next && next.receiptBreakdown !== undefined) {
+    const sanitized = sanitizeReceiptBreakdown(next.receiptBreakdown);
+    if (sanitized) {
+      next.receiptBreakdown = sanitized;
+    } else {
+      delete next.receiptBreakdown;
+    }
+  }
+
+  return next;
+}
+
+function sanitizePayment(payment: Payment): Payment {
+  const next: Payment = { ...payment };
+  if ('currency' in next) {
+    const currency = normalizeCurrency(next.currency);
+    if (currency) {
+      next.currency = currency;
+    } else {
+      delete next.currency;
+    }
   }
   return next;
 }
@@ -91,11 +115,21 @@ export class EventExportService {
     ) {
       throw new Error('Invalid file format');
     }
-    return {
+    const defaultCurrency = normalizeCurrency(data.event.defaultCurrency);
+    const imported: Event = {
       ...data.event,
       id: generateId(),
       name: data.event.name,
       expenses: data.event.expenses.map((ex: Expense) => sanitizeExpense(ex)),
+      payments: Array.isArray(data.event.payments)
+        ? data.event.payments.map((payment: Payment) => sanitizePayment(payment))
+        : [],
     };
+    if (defaultCurrency) {
+      imported.defaultCurrency = defaultCurrency;
+    } else {
+      delete imported.defaultCurrency;
+    }
+    return imported;
   }
 }

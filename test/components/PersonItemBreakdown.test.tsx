@@ -545,4 +545,89 @@ describe('PersonItemBreakdown', () => {
     expect(within(aliceDetails).getByText('Remaining balance')).toBeInTheDocument();
     expect(within(aliceDetails).getByText('Owes 14.99')).toBeInTheDocument();
   });
+
+  it('keeps PHP and USD breakdowns separated with unique heading IDs and supports embedded h4 mode', async () => {
+    const user = userEvent.setup();
+    const expenses: Expense[] = [
+      {
+        id: 'e-php',
+        description: 'Manila Dinner',
+        amount: 1000,
+        currency: 'PHP',
+        paidBy: [{ userId: 'a', amount: 1000 }],
+        splitType: 'equal',
+        splits: [
+          { userId: 'a', amount: 500 },
+          { userId: 'b', amount: 500 },
+        ],
+        createdAt: 1,
+      },
+      {
+        id: 'e-usd',
+        description: 'Hotel',
+        amount: 100,
+        currency: 'USD',
+        paidBy: [{ userId: 'b', amount: 100 }],
+        splitType: 'equal',
+        splits: [
+          { userId: 'a', amount: 50 },
+          { userId: 'b', amount: 50 },
+        ],
+        createdAt: 2,
+      },
+    ];
+
+    const { unmount } = renderWithState([alice, bob], expenses);
+
+    const headings = screen.getAllByRole('heading', { level: 2, name: /Items by person/i });
+    expect(headings).toHaveLength(2);
+    expect(headings[0].id).not.toBe(headings[1].id);
+
+    const phpRegion = screen.getByRole('region', { name: /Items by person.*PHP/i });
+    const usdRegion = screen.getByRole('region', { name: /Items by person.*USD/i });
+
+    const phpAliceSummary = within(phpRegion).getByText('Alice').closest('summary')!;
+    expect(within(phpAliceSummary).getByText('₱500.00')).toBeInTheDocument();
+    await user.click(phpAliceSummary);
+    expect(within(phpRegion).getByText('Owed ₱500.00')).toBeInTheDocument();
+
+    const usdAliceSummary = within(usdRegion).getByText('Alice').closest('summary')!;
+    expect(within(usdAliceSummary).getByText('$50.00')).toBeInTheDocument();
+    await user.click(usdAliceSummary);
+    expect(within(usdAliceSummary.closest('details')!).getByText('Total share')).toBeInTheDocument();
+    expect(within(usdAliceSummary.closest('details')!).queryByText('Paid on expenses')).not.toBeInTheDocument();
+
+    const usdBobSummary = within(usdRegion).getByText('Bob').closest('summary')!;
+    await user.click(usdBobSummary);
+    expect(within(usdRegion).getByText('Owed $50.00')).toBeInTheDocument();
+
+    unmount();
+
+    const state: AppState = {
+      events: [
+        {
+          id: 'evt-emb',
+          name: 'Trip',
+          defaultCurrency: 'PHP',
+          createdAt: 1,
+          participants: [alice, bob],
+          expenses,
+          payments: [],
+        },
+      ],
+      activeEventId: 'evt-emb',
+    };
+    localStorage.setItem('settleit_state', JSON.stringify(state));
+    render(
+      <AppProvider>
+        <PersonItemBreakdown currency="USD" embedded />
+      </AppProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 4, name: 'Items by person' })).toBeInTheDocument();
+    expect(
+      screen.getAllByText('$50.00', { selector: '.person-breakdown-total' })
+    ).toHaveLength(2);
+    expect(screen.queryByText(/₱/)).not.toBeInTheDocument();
+  });
 });

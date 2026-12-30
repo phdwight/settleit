@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useMemo } from 'react';
 import type {
   AppState,
+  CurrencySummaryGroup,
+  Debt,
   Event,
   User,
   Expense,
@@ -15,6 +17,7 @@ import { StorageService } from '@/lib/StorageService';
 import { SplitCalculator } from '@/lib/SplitCalculator';
 import { DebtSimplifier } from '@/lib/DebtSimplifier';
 import { EventExportService } from '@/lib/EventExportService';
+import { normalizeCurrency } from '@/lib/currency';
 import { generateId } from '@/lib/generateId';
 import { isParticipantRemovalBlocked } from '@/lib/participantGuards';
 import { distributeByWeights } from '@/lib/money';
@@ -22,6 +25,7 @@ import { distributeByWeights } from '@/lib/money';
 interface ExpenseInputParams {
   description: string;
   amount: number;
+  currency?: string;
   paidBy: PayerDetail[];
   splitType: SplitType;
   manualAmounts?: Record<string, number>;
@@ -36,7 +40,7 @@ interface AppContextValue {
   events: Event[];
   activeEventId: string | null;
   activeEvent: Event | null;
-  createEvent: (name: string) => void;
+  createEvent: (name: string, defaultCurrency?: string) => void;
   selectEvent: (id: string) => void;
   deleteEvent: (id: string) => void;
   goBack: () => void;
@@ -51,9 +55,10 @@ interface AppContextValue {
   updateExpense: (id: string, params: ExpenseInputParams) => void;
   removeExpense: (id: string) => void;
   payments: Payment[];
-  addPayment: (from: string, to: string, amount: number, note?: string) => void;
+  addPayment: (from: string, to: string, amount: number, note?: string, currency?: string) => void;
   removePayment: (id: string) => void;
-  debts: ReturnType<DebtSimplifier['simplify']>;
+  currencySummaries: CurrencySummaryGroup[];
+  debts: Debt[];
   reset: () => void;
 }
 
@@ -214,10 +219,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const activeEvent = useMemo(() => state.events.find(e => e.id === state.activeEventId) ?? null, [state]);
 
-  const createEvent = useCallback((name: string) => {
+  const createEvent = useCallback((name: string, defaultCurrency?: string) => {
+    const normalizedCurrency = normalizeCurrency(defaultCurrency);
     const event: Event = {
       id: generateId(),
       name: name.trim(),
+      ...(normalizedCurrency ? { defaultCurrency: normalizedCurrency } : {}),
       createdAt: Date.now(),
       participants: [],
       expenses: [],
@@ -258,10 +265,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         receiptBreakdown: params.receiptBreakdown,
       }
     );
+    const normalizedCurrency = normalizeCurrency(params.currency);
     const expense: Expense = {
       id: generateId(),
       description: params.description,
       amount: params.amount,
+      ...(normalizedCurrency ? { currency: normalizedCurrency } : {}),
       paidBy: params.paidBy,
       splitType: params.splitType,
       splits,
@@ -291,6 +300,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         changes: {
           description: params.description,
           amount: params.amount,
+          currency: normalizeCurrency(params.currency),
           paidBy: params.paidBy,
           splitType: params.splitType,
           splits,
@@ -306,8 +316,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'REMOVE_EXPENSE', payload: id });
   }, []);
 
-  const addPayment = useCallback((from: string, to: string, amount: number, note?: string) => {
-    const payment: Payment = { id: generateId(), from, to, amount, note, createdAt: Date.now() };
+  const addPayment = useCallback((from: string, to: string, amount: number, note?: string, currency?: string) => {
+    const normalizedCurrency = normalizeCurrency(currency);
+    const payment: Payment = {
+      id: generateId(),
+      from,
+      to,
+      amount,
+      ...(normalizedCurrency ? { currency: normalizedCurrency } : {}),
+      note,
+      createdAt: Date.now(),
+    };
     dispatch({ type: 'ADD_PAYMENT', payload: payment });
   }, []);
 
@@ -330,10 +349,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'CREATE_EVENT', payload: imported });
   }, []);
 
-  const participants = activeEvent?.participants ?? [];
-  const expenses = activeEvent?.expenses ?? [];
-  const payments = activeEvent?.payments ?? [];
-  const debts = simplifier.simplify(expenses, participants, payments);
+  const participants = useMemo(() => activeEvent?.participants ?? [], [activeEvent]);
+  const expenses = useMemo(() => activeEvent?.expenses ?? [], [activeEvent]);
+  const payments = useMemo(() => activeEvent?.payments ?? [], [activeEvent]);
+  const defaultCurrency = activeEvent?.defaultCurrency;
+  const currencySummaries = useMemo(
+    () => simplifier.simplifyByCurrency(expenses, participants, payments, defaultCurrency),
+    [expenses, participants, payments, defaultCurrency]
+  );
+  const debts = useMemo(
+    () => currencySummaries.flatMap(group => group.debts),
+    [currencySummaries]
+  );
 
   return (
     <AppContext.Provider value={{
@@ -356,6 +383,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       payments,
       addPayment,
       removePayment,
+      currencySummaries,
       debts,
       reset,
     }}>

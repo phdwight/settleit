@@ -32,6 +32,7 @@ export interface ParsedReceipt {
   items: { name: string; amount: number }[];
   tax: number;
   total: number;
+  currency?: string;
 }
 
 export type VisionProvider = 'gemini' | 'openai';
@@ -56,6 +57,7 @@ export interface Expense {
   id: string;
   description: string;
   amount: number;
+  currency?: string;
   paidBy: PayerDetail[]; // one or more payers
   splitType: SplitType;
   splits: SplitDetail[]; // computed splits
@@ -69,6 +71,7 @@ export interface Debt {
   from: string; // userId
   to: string;   // userId
   amount: number;
+  currency?: string;
 }
 
 export interface Payment {
@@ -76,13 +79,24 @@ export interface Payment {
   from: string; // userId who paid the money
   to: string;   // userId who received the money
   amount: number;
+  currency?: string;
   note?: string;
   createdAt: number;
+}
+
+export interface CurrencySummaryGroup {
+  currencyKey: string;
+  currency: string | undefined;
+  expenses: Expense[];
+  payments: Payment[];
+  totalSpent: number;
+  debts: Debt[];
 }
 
 export interface Event {
   id: string;
   name: string;
+  defaultCurrency?: string;
   createdAt: number;
   participants: User[];
   expenses: Expense[];

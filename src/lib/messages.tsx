@@ -288,7 +288,13 @@ export const messages = {
     empty: 'No payments recorded yet.',
     settleUp: 'Settle up',
     recordTitle: 'Record a payment',
+    recordTitleWithCurrency: (currency: string) => `Record a payment (${currency})`,
     amountLabel: 'Amount',
+    amountLabelWithCurrency: (currency: string) => `Amount (${currency})`,
+    settleUpAria: (from: string, to: string, currency?: string) =>
+      currency ? `Settle up (${currency}): ${from} to ${to}` : `Settle up: ${from} to ${to}`,
+    deletePaymentAria: (from: string, to: string, amount?: string) =>
+      amount ? `Delete payment: ${from} to ${to} (${amount})` : `Delete payment: ${from} to ${to}`,
     noteLabel: 'Note (optional)',
     notePlaceholder: 'e.g. cash, GCash',
     save: 'Record payment',
@@ -300,6 +306,25 @@ export const messages = {
         {from} to {to}. Remaining balances will be recalculated.
       </>
     ),
+  },
+
+  currency: {
+    fieldLabel: 'Currency',
+    defaultCurrencyLabel: 'Default currency',
+    noneOption: 'No currency',
+    inEventGroup: 'In this event',
+    commonGroup: 'Common currencies',
+    customOption: 'Other currency…',
+    customCodeLabel: 'Custom 3-letter currency code',
+    customPlaceholder: 'e.g. AED',
+    applyCustomButton: 'Use',
+    cancelCustomButton: 'Cancel',
+    invalidCodeError: 'Enter a 3-letter currency code (e.g. AED, CHF).',
+    customCurrencyName: 'Custom currency',
+    unspecifiedBadge: 'Other',
+    unspecifiedName: 'No currency set',
+    currencyCount: (count: number) => `${count} ${plural(count, 'currency', 'currencies')}`,
+    noExpensesInCurrency: (label: string) => `No expenses in ${label}.`,
   },
 
   personBreakdown: {
