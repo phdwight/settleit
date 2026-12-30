@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
 import { TrashIcon, PencilIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { formatAmount, normalizeCurrency } from '@/lib/currency';
 import { messages } from '@/lib/messages';
 import type { Expense } from '@/lib/types';
 
@@ -19,14 +20,15 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
   const getName = (id: string) =>
     participants.find(p => p.id === id)?.name ?? messages.receipt.unknownParticipant;
 
-  const getPaidByLabel = (paidBy: unknown) => {
+  const getPaidByLabel = (paidBy: unknown, currency?: string) => {
     if (Array.isArray(paidBy)) {
-      return paidBy.map(p => `${getName(p.userId)}: ${p.amount.toFixed(2)}`).join(' · ');
+      return paidBy.map(p => `${getName(p.userId)}: ${formatAmount(p.amount, currency)}`).join(' · ');
     }
     return getName(paidBy as string);
   };
 
   const pendingExpense = expenses.find(e => e.id === pendingRemoval) ?? null;
+  const pendingCurrency = pendingExpense ? normalizeCurrency(pendingExpense.currency) : undefined;
   const confirmRemove = () => {
     if (pendingRemoval) removeExpense(pendingRemoval);
     setPendingRemoval(null);
@@ -48,110 +50,119 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
         <span className="badge ml-2">{expenses.length}</span>
       </h2>
       <ul className="space-y-3" role="list">
-        {[...expenses].reverse().map(expense => (
-          <li key={expense.id} className="expense-item">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold truncate">{expense.description}</p>
-                <p className="text-xs text-[var(--muted)]">
-                  Paid by <strong>{getPaidByLabel(expense.paidBy)}</strong> · {messages.expenses.splitTypeLabel(expense.splitType)}
-                </p>
+        {[...expenses].reverse().map(expense => {
+          const currency = normalizeCurrency(expense.currency);
+          return (
+            <li key={expense.id} className="expense-item">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold truncate">{expense.description}</p>
+                  <p className="text-xs text-[var(--muted)]">
+                    Paid by <strong>{getPaidByLabel(expense.paidBy, currency)}</strong> · {messages.expenses.splitTypeLabel(expense.splitType)}
+                    {currency && (
+                      <>
+                        {' · '}
+                        <span className="currency-badge currency-badge-sm">{currency}</span>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <span className="amount-display">{formatAmount(expense.amount, currency)}</span>
+                  <button onClick={() => onEdit?.(expense)} className="icon-btn text-[var(--text-secondary)] hover:text-[var(--text)]"
+                    aria-label={`Edit expense: ${expense.description}`}>
+                    <PencilIcon className="w-3.5 h-3.5" />
+                  </button>
+                  <button onClick={() => setPendingRemoval(expense.id)} className="icon-btn icon-btn-danger"
+                    aria-label={`Remove expense: ${expense.description}`}>
+                    <TrashIcon className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <span className="amount-display">{expense.amount.toFixed(2)}</span>
-                <button onClick={() => onEdit?.(expense)} className="icon-btn text-[var(--text-secondary)] hover:text-[var(--text)]"
-                  aria-label={`Edit expense: ${expense.description}`}>
-                  <PencilIcon className="w-3.5 h-3.5" />
-                </button>
-                <button onClick={() => setPendingRemoval(expense.id)} className="icon-btn icon-btn-danger"
-                  aria-label={`Remove expense: ${expense.description}`}>
-                  <TrashIcon className="w-3.5 h-3.5" />
-                </button>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {expense.splits.map(split => (
+                  <span key={split.userId} className="split-chip">
+                    {getName(split.userId)}: <span className="font-mono">{formatAmount(split.amount, currency)}</span>
+                  </span>
+                ))}
               </div>
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {expense.splits.map(split => (
-                <span key={split.userId} className="split-chip">
-                  {getName(split.userId)}: <span className="font-mono">{split.amount.toFixed(2)}</span>
-                </span>
-              ))}
-            </div>
-            {expense.receiptBreakdown && Array.isArray(expense.receiptBreakdown.items) && expense.receiptBreakdown.items.length > 0 && (() => {
-              const taxValue =
-                typeof expense.receiptBreakdown.tax === 'number' &&
-                Number.isFinite(expense.receiptBreakdown.tax)
-                  ? expense.receiptBreakdown.tax
-                  : 0;
-              return (
-                <details className="receipt-breakdown-details mt-2">
-                  <summary className="receipt-breakdown-summary">
-                    <span className="min-w-0 truncate">
-                      {messages.expenses.itemsSummary(
-                        expense.receiptBreakdown.items.length,
-                        taxValue.toFixed(2)
-                      )}
-                    </span>
-                  </summary>
-                  <ul className="receipt-breakdown-list" role="list">
-                    {expense.receiptBreakdown.items.map(item => {
-                      const uniqueAssignees = Array.isArray(item.assignedTo)
-                        ? Array.from(
-                            new Set(
-                              item.assignedTo.filter(
-                                (id): id is string => typeof id === 'string'
+              {expense.receiptBreakdown && Array.isArray(expense.receiptBreakdown.items) && expense.receiptBreakdown.items.length > 0 && (() => {
+                const taxValue =
+                  typeof expense.receiptBreakdown.tax === 'number' &&
+                  Number.isFinite(expense.receiptBreakdown.tax)
+                    ? expense.receiptBreakdown.tax
+                    : 0;
+                return (
+                  <details className="receipt-breakdown-details mt-2">
+                    <summary className="receipt-breakdown-summary">
+                      <span className="min-w-0 truncate">
+                        {messages.expenses.itemsSummary(
+                          expense.receiptBreakdown.items.length,
+                          formatAmount(taxValue, currency)
+                        )}
+                      </span>
+                    </summary>
+                    <ul className="receipt-breakdown-list" role="list">
+                      {expense.receiptBreakdown.items.map(item => {
+                        const uniqueAssignees = Array.isArray(item.assignedTo)
+                          ? Array.from(
+                              new Set(
+                                item.assignedTo.filter(
+                                  (id): id is string => typeof id === 'string'
+                                )
                               )
                             )
-                          )
-                        : [];
-                      const itemAmount =
-                        typeof item.amount === 'number' && Number.isFinite(item.amount)
-                          ? item.amount
-                          : 0;
-                      return (
-                        <li key={item.id} className="receipt-breakdown-item">
-                          <div className="receipt-breakdown-item-main">
-                            <span className="receipt-breakdown-item-name">{item.name}</span>
-                            <div className="receipt-breakdown-assignees">
-                              {uniqueAssignees.length > 0 ? (
-                                uniqueAssignees.map(userId => (
-                                  <span key={userId} className="receipt-assignee-tag">
-                                    {getName(userId)}
+                          : [];
+                        const itemAmount =
+                          typeof item.amount === 'number' && Number.isFinite(item.amount)
+                            ? item.amount
+                            : 0;
+                        return (
+                          <li key={item.id} className="receipt-breakdown-item">
+                            <div className="receipt-breakdown-item-main">
+                              <span className="receipt-breakdown-item-name">{item.name}</span>
+                              <div className="receipt-breakdown-assignees">
+                                {uniqueAssignees.length > 0 ? (
+                                  uniqueAssignees.map(userId => (
+                                    <span key={userId} className="receipt-assignee-tag">
+                                      {getName(userId)}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="receipt-assignee-tag unassigned">
+                                    {messages.expenses.unassignedLabel}
                                   </span>
-                                ))
-                              ) : (
-                                <span className="receipt-assignee-tag unassigned">
-                                  {messages.expenses.unassignedLabel}
-                                </span>
-                              )}
+                                )}
+                              </div>
                             </div>
-                          </div>
-                          <span className="receipt-breakdown-amount">
-                            {itemAmount.toFixed(2)}
+                            <span className="receipt-breakdown-amount">
+                              {formatAmount(itemAmount, currency)}
+                            </span>
+                          </li>
+                        );
+                      })}
+                      {taxValue !== 0 && (
+                        <li className="receipt-breakdown-tax">
+                          <span>{messages.expenses.taxLineLabel}</span>
+                          <span className="receipt-breakdown-amount receipt-breakdown-tax-amount">
+                            {formatAmount(taxValue, currency)}
                           </span>
                         </li>
-                      );
-                    })}
-                    {taxValue !== 0 && (
-                      <li className="receipt-breakdown-tax">
-                        <span>{messages.expenses.taxLineLabel}</span>
-                        <span className="receipt-breakdown-amount receipt-breakdown-tax-amount">
-                          {taxValue.toFixed(2)}
-                        </span>
-                      </li>
-                    )}
-                  </ul>
-                </details>
-              );
-            })()}
-            {expense.receiptImage && (
-              <button type="button" className="mt-2 receipt-thumb" onClick={() => setViewingReceipt(expense.receiptImage!)}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={expense.receiptImage} alt="Receipt" className="receipt-thumb-img" />
-                <span className="text-xs text-[var(--muted)]">View receipt</span>
-              </button>
-            )}
-          </li>
-        ))}
+                      )}
+                    </ul>
+                  </details>
+                );
+              })()}
+              {expense.receiptImage && (
+                <button type="button" className="mt-2 receipt-thumb" onClick={() => setViewingReceipt(expense.receiptImage!)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={expense.receiptImage} alt="Receipt" className="receipt-thumb-img" />
+                  <span className="text-xs text-[var(--muted)]">View receipt</span>
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {viewingReceipt && (
         <div className="receipt-overlay" onClick={() => setViewingReceipt(null)}>
@@ -165,7 +176,10 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
         confirmLabel={messages.expenses.removeConfirm}
         message={
           pendingExpense &&
-          messages.expenses.removeBody(pendingExpense.description, pendingExpense.amount.toFixed(2))
+          messages.expenses.removeBody(
+            pendingExpense.description,
+            formatAmount(pendingExpense.amount, pendingCurrency)
+          )
         }
         onConfirm={confirmRemove}
         onCancel={() => setPendingRemoval(null)}

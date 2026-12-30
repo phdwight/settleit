@@ -11,6 +11,7 @@ import type {
   ReceiptScannerConfig,
   IReceiptScanner,
 } from '@/lib/types';
+import { formatAmount, getEventCurrencyKeys, normalizeCurrency } from '@/lib/currency';
 import { distributeByWeights, isMonetaryZero, roundCents } from '@/lib/money';
 import { generateId } from '@/lib/generateId';
 import { loadScannerConfig } from '@/lib/scannerSettings';
@@ -20,6 +21,7 @@ import { ReceiptScanError, ReceiptScannerService } from '@/lib/ReceiptScannerSer
 import { validateItemizedBreakdown, validatePercentages } from '@/lib/receiptValidation';
 import { messages } from '@/lib/messages';
 import { SparklesIcon } from '@/components/icons';
+import { CurrencySelect } from '@/components/CurrencySelect';
 import { ScannerSettingsForm } from '@/components/ScannerSettingsForm';
 import { ItemizedSplitEditor } from '@/components/ItemizedSplitEditor';
 import { PercentageSplitEditor } from '@/components/PercentageSplitEditor';
@@ -65,7 +67,7 @@ export function ExpenseForm({
   onSubmitted,
   scanner = defaultScannerService,
 }: ExpenseFormProps) {
-  const { participants, addExpense, updateExpense } = useApp();
+  const { activeEvent, expenses, payments, participants, addExpense, updateExpense } = useApp();
   const scannerConfig = useScannerConfig();
   const isOnline = useOnlineStatus();
   const isEditing = expense !== undefined;
@@ -73,6 +75,25 @@ export function ExpenseForm({
 
   const [description, setDescription] = useState(expense?.description ?? '');
   const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
+  const computeDefaultCurrency = (): string => {
+    if (expense) return normalizeCurrency(expense.currency) ?? '';
+    for (let i = expenses.length - 1; i >= 0; i--) {
+      const code = normalizeCurrency(expenses[i].currency);
+      if (code) return code;
+    }
+    return normalizeCurrency(activeEvent?.defaultCurrency) ?? '';
+  };
+  const [currency, setCurrency] = useState<string>(computeDefaultCurrency);
+  const [pendingCustomCurrency, setPendingCustomCurrency] = useState<string | null>(null);
+  const [currencyResetToken, setCurrencyResetToken] = useState(0);
+  const currentEventId = activeEvent?.id ?? null;
+  const [trackedEventId, setTrackedEventId] = useState<string | null>(currentEventId);
+  if (!isEditing && trackedEventId !== currentEventId) {
+    setTrackedEventId(currentEventId);
+    setCurrency(computeDefaultCurrency());
+    setPendingCustomCurrency(null);
+    setCurrencyResetToken(t => t + 1);
+  }
   const [payers, setPayers] = useState<Record<string, string>>(() =>
     expense ? Object.fromEntries(expense.paidBy.map(p => [p.userId, String(p.amount)])) : {}
   );
@@ -127,6 +148,12 @@ export function ExpenseForm({
   const uploadSeqRef = useRef(0);
   const mountedRef = useRef(true);
 
+  const activeCurrency = normalizeCurrency(currency);
+  const activeCurrencyRef = useRef<string | undefined>(activeCurrency);
+  useEffect(() => {
+    activeCurrencyRef.current = activeCurrency;
+  }, [activeCurrency]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -140,6 +167,11 @@ export function ExpenseForm({
 
   const payerCount = Object.keys(payers).length;
   const totalAmount = parseFloat(amount) || 0;
+  const eventCurrencies = useMemo(
+    () =>
+      getEventCurrencyKeys(expenses, payments, activeEvent?.defaultCurrency).filter(Boolean),
+    [expenses, payments, activeEvent?.defaultCurrency]
+  );
 
   const syncTotal = (nextTotal: string) => {
     setAmount(nextTotal);
@@ -196,6 +228,12 @@ export function ExpenseForm({
       }
 
       setUnreadableState('none');
+      if (parsed.currency) {
+        setCurrency(parsed.currency);
+        setPendingCustomCurrency(null);
+        setCurrencyResetToken(t => t + 1);
+      }
+      const scanCurrency = parsed.currency ?? activeCurrencyRef.current;
       const totalStr = parsed.total.toFixed(2);
       if (parsed.total > 0) {
         setScannedReceiptTotal(parsed.total);
@@ -224,8 +262,8 @@ export function ExpenseForm({
       setScanStatus(
         messages.receipt.scannedSummary(
           parsed.items.length,
-          parsed.tax.toFixed(2),
-          parsed.total > 0 ? totalStr : totalAmount.toFixed(2)
+          formatAmount(parsed.tax, scanCurrency),
+          formatAmount(parsed.total > 0 ? parsed.total : totalAmount, scanCurrency)
         )
       );
     } catch (err) {
@@ -407,6 +445,16 @@ export function ExpenseForm({
       return;
     }
 
+    let resolvedCurrency = activeCurrency;
+    if (pendingCustomCurrency !== null) {
+      const normalized = normalizeCurrency(pendingCustomCurrency);
+      if (!normalized) {
+        setError(messages.currency.invalidCodeError);
+        return;
+      }
+      resolvedCurrency = normalized;
+    }
+
     const amt = roundCents(parseFloat(amount));
     if (!description.trim()) { setError('Please enter a description.'); return; }
     if (isNaN(amt) || amt <= 0) { setError('Please enter a valid amount.'); return; }
@@ -424,7 +472,12 @@ export function ExpenseForm({
       }));
       const payerTotal = roundCents(payerDetails.reduce((s, p) => s + p.amount, 0));
       if (!isMonetaryZero(payerTotal - amt)) {
-        setError(messages.receipt.errors.payerMismatch(payerTotal.toFixed(2), amt.toFixed(2)));
+        setError(
+          messages.receipt.errors.payerMismatch(
+            formatAmount(payerTotal, resolvedCurrency),
+            formatAmount(amt, resolvedCurrency)
+          )
+        );
         return;
       }
     }
@@ -459,7 +512,12 @@ export function ExpenseForm({
       );
       const total = roundCents(Object.values(manualMap).reduce((a, b) => a + b, 0));
       if (!isMonetaryZero(total - amt)) {
-        setManualError(messages.receipt.errors.manualMismatch(total.toFixed(2), amt.toFixed(2)));
+        setManualError(
+          messages.receipt.errors.manualMismatch(
+            formatAmount(total, resolvedCurrency),
+            formatAmount(amt, resolvedCurrency)
+          )
+        );
         return;
       }
     } else if (splitType === 'percentage') {
@@ -503,8 +561,8 @@ export function ExpenseForm({
       if (!itemValidation.isBalanced) {
         setItemizedError(
           messages.receipt.errors.totalMismatch(
-            itemValidation.computedTotal.toFixed(2),
-            itemValidation.targetTotal.toFixed(2)
+            formatAmount(itemValidation.computedTotal, resolvedCurrency),
+            formatAmount(itemValidation.targetTotal, resolvedCurrency)
           )
         );
         return;
@@ -529,6 +587,7 @@ export function ExpenseForm({
     const payload = {
       description,
       amount: amt,
+      currency: resolvedCurrency,
       paidBy: payerDetails,
       splitType,
       manualAmounts: manualMap,
@@ -537,6 +596,12 @@ export function ExpenseForm({
       participantIds: ids,
       receiptImage,
     };
+
+    if (pendingCustomCurrency !== null) {
+      setCurrency(resolvedCurrency ?? '');
+      setPendingCustomCurrency(null);
+      setCurrencyResetToken(t => t + 1);
+    }
 
     if (isEditing) {
       updateExpense(expense.id, payload);
@@ -790,6 +855,27 @@ export function ExpenseForm({
         />
       </div>
 
+      <CurrencySelect
+        key={currencyResetToken}
+        id="expense-currency"
+        label={messages.currency.fieldLabel}
+        value={currency}
+        onChange={code => {
+          setCurrency(code);
+          setError(prev => (prev === messages.currency.invalidCodeError ? '' : prev));
+        }}
+        onPendingCodeChange={raw => {
+          setPendingCustomCurrency(raw);
+          setError(prev => (prev === messages.currency.invalidCodeError ? '' : prev));
+        }}
+        eventCurrencies={eventCurrencies}
+        allowEmpty={
+          !normalizeCurrency(activeEvent?.defaultCurrency) ||
+          expenses.some(ex => !normalizeCurrency(ex.currency)) ||
+          (isEditing && !normalizeCurrency(expense.currency))
+        }
+      />
+
       <div className="form-group">
         <label htmlFor="amount" className="label">Total Amount</label>
         <div className="relative">
@@ -809,14 +895,14 @@ export function ExpenseForm({
         {showsReceiptDiff && scannedReceiptTotal !== undefined && (
           <div className="auto-distribute-bar">
             <span className="text-xs text-[var(--danger)]">
-              {messages.receipt.differsFromReceipt(scannedReceiptTotal.toFixed(2))}
+              {messages.receipt.differsFromReceipt(formatAmount(scannedReceiptTotal, activeCurrency))}
             </span>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => syncTotal(scannedReceiptTotal.toFixed(2))}
             >
-              {messages.receipt.restoreReceiptTotal(scannedReceiptTotal.toFixed(2))}
+              {messages.receipt.restoreReceiptTotal(formatAmount(scannedReceiptTotal, activeCurrency))}
             </button>
           </div>
         )}
@@ -841,7 +927,7 @@ export function ExpenseForm({
           <div className="space-y-2">
             <div className="auto-distribute-bar">
               <span className="text-xs text-[var(--text-secondary)]">
-                Split <strong className="font-mono">{totalAmount.toFixed(2)}</strong> equally among {payerCount}?
+                Split <strong className="font-mono">{formatAmount(totalAmount, activeCurrency)}</strong> equally among {payerCount}?
               </span>
               <button
                 type="button"
@@ -877,10 +963,10 @@ export function ExpenseForm({
               const lacking = roundCents(totalAmount - payerTotal);
               return (
                 <p className="text-xs text-[var(--muted)]">
-                  Payer total: <span className="font-mono">{payerTotal.toFixed(2)}</span> / <span className="font-mono">{totalAmount.toFixed(2)}</span>
+                  Payer total: <span className="font-mono">{formatAmount(payerTotal, activeCurrency)}</span> / <span className="font-mono">{formatAmount(totalAmount, activeCurrency)}</span>
                   {!isMonetaryZero(lacking) && (
                     <span className="ml-2 font-mono text-[var(--danger)]">
-                      (lacking: {lacking.toFixed(2)})
+                      (lacking: {formatAmount(lacking, activeCurrency)})
                     </span>
                   )}
                   {isMonetaryZero(lacking) && (
@@ -963,6 +1049,7 @@ export function ExpenseForm({
         <ItemizedSplitEditor
           participants={participants}
           totalAmount={totalAmount}
+          currency={activeCurrency}
           items={receiptItems}
           tax={receiptTax}
           taxSplitMode={taxSplitMode}
@@ -991,7 +1078,7 @@ export function ExpenseForm({
           <div className="flex items-center justify-between">
             <span className="label">Manual Amounts</span>
             <span className={`text-xs font-mono ${isMonetaryZero(remaining) ? 'text-[var(--success-text)]' : remaining < 0 ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
-              Remaining: {remaining.toFixed(2)}
+              Remaining: {formatAmount(remaining, activeCurrency)}
             </span>
           </div>
           <div className="space-y-2">
@@ -1020,7 +1107,7 @@ export function ExpenseForm({
           {canAutoDistribute && (
             <div className="auto-distribute-bar">
               <span className="text-xs text-[var(--text-secondary)]">
-                Split remaining <strong className="font-mono">{remaining.toFixed(2)}</strong> equally among {splitParticipants.filter(p => !(parseFloat(manualAmounts[p.id] ?? '') > 0)).length} others?
+                Split remaining <strong className="font-mono">{formatAmount(remaining, activeCurrency)}</strong> equally among {splitParticipants.filter(p => !(parseFloat(manualAmounts[p.id] ?? '') > 0)).length} others?
               </span>
               <button type="button" onClick={handleAutoDistribute} className="btn btn-ghost btn-sm">
                 {messages.receipt.applyButton}
@@ -1035,6 +1122,7 @@ export function ExpenseForm({
         <PercentageSplitEditor
           participants={splitParticipants}
           totalAmount={totalAmount}
+          currency={activeCurrency}
           percentages={percentages}
           onChange={next => {
             setPercentages(next);

@@ -2,6 +2,9 @@
 
 import { useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
+import { CurrencySelect } from '@/components/CurrencySelect';
+import { DEFAULT_CURRENCY, normalizeCurrency } from '@/lib/currency';
+import { messages } from '@/lib/messages';
 
 interface NewEventFormProps {
   onSubmitted?: () => void;
@@ -10,12 +13,29 @@ interface NewEventFormProps {
 export function NewEventForm({ onSubmitted }: NewEventFormProps) {
   const { createEvent } = useApp();
   const [name, setName] = useState('');
+  const [defaultCurrency, setDefaultCurrency] = useState(DEFAULT_CURRENCY);
+  const [pendingCustomCurrency, setPendingCustomCurrency] = useState<string | null>(null);
+  const [currencyResetToken, setCurrencyResetToken] = useState(0);
+  const [currencyError, setCurrencyError] = useState('');
 
   const handleCreate = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    createEvent(trimmed);
+    let resolvedCurrency = defaultCurrency;
+    if (pendingCustomCurrency !== null) {
+      const normalized = normalizeCurrency(pendingCustomCurrency);
+      if (!normalized) {
+        setCurrencyError(messages.currency.invalidCodeError);
+        return;
+      }
+      resolvedCurrency = normalized;
+      setCurrencyResetToken(t => t + 1);
+    }
+    setCurrencyError('');
+    setPendingCustomCurrency(null);
+    createEvent(trimmed, resolvedCurrency);
     setName('');
+    setDefaultCurrency(DEFAULT_CURRENCY);
     onSubmitted?.();
   };
 
@@ -35,6 +55,25 @@ export function NewEventForm({ onSubmitted }: NewEventFormProps) {
           autoFocus
         />
       </div>
+      <CurrencySelect
+        key={currencyResetToken}
+        id="new-event-currency"
+        label={messages.currency.defaultCurrencyLabel}
+        value={defaultCurrency}
+        onChange={code => {
+          setDefaultCurrency(code);
+          setCurrencyError('');
+        }}
+        onPendingCodeChange={raw => {
+          setPendingCustomCurrency(raw);
+          setCurrencyError('');
+        }}
+      />
+      {currencyError && (
+        <p role="alert" className="text-xs text-[var(--danger-text)]">
+          {currencyError}
+        </p>
+      )}
       <button type="button" onClick={handleCreate} className="btn btn-primary w-full">Create event</button>
     </div>
   );

@@ -77,6 +77,27 @@ describe('ReceiptScannerService', () => {
       });
       expect(result.total).toBe(4.95);
     });
+
+    it('normalizes valid detected currency codes and omits empty or invalid ones', () => {
+      expect(
+        normalizeParsedReceipt({
+          merchant: 'Cafe',
+          items: [{ name: 'Coffee', amount: 5 }],
+          tax: 0,
+          total: 5,
+          currency: ' usd ',
+        }).currency
+      ).toBe('USD');
+
+      const withoutCurrency = normalizeParsedReceipt({
+        merchant: 'Cafe',
+        items: [{ name: 'Coffee', amount: 5 }],
+        tax: 0,
+        total: 5,
+        currency: 'pesos',
+      });
+      expect('currency' in withoutCurrency).toBe(false);
+    });
   });
 
   describe('scan (Gemini)', () => {

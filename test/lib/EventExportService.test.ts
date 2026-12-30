@@ -123,5 +123,48 @@ describe('EventExportService', () => {
       });
       expect(result.expenses[1].receiptBreakdown).toBeUndefined();
     });
+
+    it('normalizes valid currency codes and strips invalid ones on import', async () => {
+      const data = JSON.stringify({
+        version: 1,
+        event: {
+          ...mockEvent,
+          defaultCurrency: ' php ',
+          expenses: [
+            {
+              id: 'e1',
+              description: 'Hotel',
+              amount: 100,
+              currency: 'usd',
+              paidBy: [{ userId: 'u1', amount: 100 }],
+              splitType: 'equal',
+              splits: [{ userId: 'u1', amount: 100 }],
+              createdAt: 1000,
+            },
+            {
+              id: 'e2',
+              description: 'Bad currency',
+              amount: 10,
+              currency: '$$',
+              paidBy: [{ userId: 'u1', amount: 10 }],
+              splitType: 'equal',
+              splits: [{ userId: 'u1', amount: 10 }],
+              createdAt: 1001,
+            },
+          ],
+          payments: [
+            { id: 'p1', from: 'u2', to: 'u1', amount: 20, currency: 'eur', createdAt: 1002 },
+            { id: 'p2', from: 'u2', to: 'u1', amount: 5, currency: '123', createdAt: 1003 },
+          ],
+        },
+      });
+
+      const result = await service.import(makeFile(data));
+      expect(result.defaultCurrency).toBe('PHP');
+      expect(result.expenses[0].currency).toBe('USD');
+      expect(result.expenses[1].currency).toBeUndefined();
+      expect(result.payments[0].currency).toBe('EUR');
+      expect(result.payments[1].currency).toBeUndefined();
+    });
   });
 });

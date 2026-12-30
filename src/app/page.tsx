@@ -15,7 +15,7 @@ import { Sheet } from '@/components/Sheet';
 import type { Expense } from '@/lib/types';
 
 export default function Home() {
-  const { activeEvent } = useApp();
+  const { activeEvent, currencySummaries } = useApp();
   const [tab, setTab] = useState<NavTab>('summary');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -70,7 +70,9 @@ export default function Home() {
         {tab === 'summary' && (
           <div className="space-y-4">
             <DebtSummary />
-            <PersonItemBreakdown key={activeEvent.id} />
+            {currencySummaries.length <= 1 && (
+              <PersonItemBreakdown key={activeEvent.id} />
+            )}
           </div>
         )}
         {tab === 'expenses' && <ExpenseList onEdit={openEdit} />}

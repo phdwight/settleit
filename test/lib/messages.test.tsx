@@ -192,4 +192,28 @@ describe('messages', () => {
       expect(messages.personBreakdown.settledStatus).toBe('Settled');
     });
   });
+
+  describe('currency and currency-aware settlements', () => {
+    it('pluralizes currencyCount for 0, 1, and multiple currencies', () => {
+      expect(messages.currency.currencyCount(0)).toBe('0 currencies');
+      expect(messages.currency.currencyCount(1)).toBe('1 currency');
+      expect(messages.currency.currencyCount(2)).toBe('2 currencies');
+    });
+
+    it('formats currency-aware settlement titles, labels, and accessible names', () => {
+      expect(messages.currency.noExpensesInCurrency('JPY')).toBe('No expenses in JPY.');
+      expect(messages.settlements.recordTitleWithCurrency('PHP')).toBe('Record a payment (PHP)');
+      expect(messages.settlements.amountLabelWithCurrency('USD')).toBe('Amount (USD)');
+      expect(messages.settlements.settleUpAria('Bob', 'Alice')).toBe('Settle up: Bob to Alice');
+      expect(messages.settlements.settleUpAria('Bob', 'Alice', 'USD')).toBe(
+        'Settle up (USD): Bob to Alice'
+      );
+      expect(messages.settlements.deletePaymentAria('Bob', 'Alice')).toBe(
+        'Delete payment: Bob to Alice'
+      );
+      expect(messages.settlements.deletePaymentAria('Bob', 'Alice', '₱500.00')).toBe(
+        'Delete payment: Bob to Alice (₱500.00)'
+      );
+    });
+  });
 });

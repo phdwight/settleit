@@ -2,7 +2,7 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AppProvider } from '@/contexts/AppContext';
+import { AppProvider, useApp } from '@/contexts/AppContext';
 import { ExpenseForm } from '@/components/ExpenseForm';
 import { ExpenseList } from '@/components/ExpenseList';
 import { SCANNER_STORAGE_KEY, saveScannerConfig } from '@/lib/scannerSettings';
@@ -751,6 +751,310 @@ describe('ExpenseForm', () => {
       await user.click(screen.getByRole('button', { name: 'Remove key' }));
 
       expect(fileInput).not.toHaveAttribute('aria-describedby');
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('supports selecting PHP/USD, adding a custom 3-letter currency with validation, and preserving selected currency after submit', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    const currencySelect = screen.getByLabelText('Currency');
+    await user.selectOptions(currencySelect, 'PHP');
+
+    await user.type(screen.getByLabelText('Description'), 'Manila Dinner');
+    await user.type(screen.getByLabelText('Total Amount'), '500');
+    await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    expect(getStoredExpenses()[0].currency).toBe('PHP');
+    // Currency stays selected for rapid entry of subsequent expenses
+    expect(currencySelect).toHaveValue('PHP');
+
+    // Add a custom currency with invalid code check first
+    await user.selectOptions(currencySelect, '__custom__');
+    const customInput = screen.getByLabelText('Custom 3-letter currency code');
+    await user.type(customInput, '12');
+    await user.click(screen.getByRole('button', { name: 'Use' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter a 3-letter currency code (e.g. AED, CHF).'
+    );
+
+    await user.clear(customInput);
+    await user.type(customInput, 'aed');
+    await user.keyboard('{Enter}');
+    expect(currencySelect).toHaveValue('AED');
+    expect(currencySelect).toHaveFocus();
+
+    await user.type(screen.getByLabelText('Description'), 'Dubai Coffee');
+    await user.type(screen.getByLabelText('Total Amount'), '30');
+    await user.click(screen.getAllByRole('button', { name: 'Bob' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    const stored = getStoredExpenses();
+    expect(stored).toHaveLength(2);
+    expect(stored[1].currency).toBe('AED');
+  });
+
+  it('auto-selects the detected currency from a scanned receipt', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    const usdScanner = {
+      scan: jest.fn().mockResolvedValue({
+        merchant: 'NYC Diner',
+        items: [{ name: 'Bagel', amount: 12 }],
+        tax: 1,
+        total: 13,
+        currency: 'USD',
+      }),
+    };
+
+    try {
+      const user = userEvent.setup();
+      localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+      render(
+        <AppProvider>
+          <ExpenseForm scanner={usdScanner} />
+        </AppProvider>
+      );
+
+      await user.upload(
+        screen.getByLabelText('Receipt (optional)'),
+        new File(['usd'], 'usd.jpg', { type: 'image/jpeg' })
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Currency')).toHaveValue('USD');
+      });
+      expect(screen.getByText(/tax \$1\.00, total \$13\.00/i)).toBeInTheDocument();
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('handles Escape inside Sheet without closing Sheet, validates/applies pending custom currency on submit, accepts padded paste, and closes custom mode on scan', async () => {
+    const user = userEvent.setup();
+    const { Sheet } = await import('@/components/Sheet');
+    const onClose = jest.fn();
+    localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+
+    render(
+      <AppProvider>
+        <Sheet open title="Add expense" onClose={onClose}>
+          <ExpenseForm />
+        </Sheet>
+      </AppProvider>
+    );
+
+    const currencySelect = screen.getByLabelText('Currency');
+    await user.selectOptions(currencySelect, '__custom__');
+    const customInput = screen.getByLabelText('Custom 3-letter currency code');
+    expect(customInput).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Custom 3-letter currency code')).not.toBeInTheDocument();
+    expect(currencySelect).toHaveFocus();
+
+    // Invalid pending custom currency blocks submit instead of saving old currency
+    await user.type(screen.getByLabelText('Description'), 'Test');
+    await user.type(screen.getByLabelText('Total Amount'), '50');
+    await user.click(screen.getAllByRole('button', { name: 'Alice' })[0]);
+    await user.selectOptions(currencySelect, '__custom__');
+    await user.type(screen.getByLabelText('Custom 3-letter currency code'), '12');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter a 3-letter currency code (e.g. AED, CHF).'
+    );
+    expect(getStoredExpenses()).toHaveLength(0);
+
+    // Padded pasted valid code applies directly on submit without requiring Use click
+    const pendingInput = screen.getByLabelText('Custom 3-letter currency code');
+    await user.clear(pendingInput);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.type(pendingInput, '  sgd  ');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(getStoredExpenses()).toHaveLength(1);
+    expect(getStoredExpenses()[0].currency).toBe('SGD');
+    expect(screen.queryByLabelText('Custom 3-letter currency code')).not.toBeInTheDocument();
+  });
+
+  it('closes custom currency mode when receipt scan detects a currency and honors allowEmpty on events with defaultCurrency', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    const phpScanner = {
+      scan: jest.fn().mockResolvedValue({
+        merchant: 'Bistro',
+        items: [{ name: 'Pasta', amount: 200 }],
+        tax: 0,
+        total: 200,
+        currency: 'PHP',
+      }),
+    };
+
+    try {
+      const user = userEvent.setup();
+      const eventWithDefault: AppState = {
+        events: [
+          {
+            ...SEEDED_STATE.events[0],
+            defaultCurrency: 'PHP',
+            expenses: [
+              {
+                id: 'e-tagged',
+                description: 'Lunch',
+                amount: 100,
+                currency: 'PHP',
+                paidBy: [{ userId: 'u1', amount: 100 }],
+                splitType: 'equal',
+                splits: [{ userId: 'u1', amount: 100 }],
+                createdAt: 1,
+              },
+            ],
+          },
+        ],
+        activeEventId: 'evt-1',
+      };
+      localStorage.setItem('settleit_state', JSON.stringify(eventWithDefault));
+      const { unmount } = render(
+        <AppProvider>
+          <ExpenseForm scanner={phpScanner} />
+        </AppProvider>
+      );
+
+      // Event has valid defaultCurrency and only tagged expenses -> No currency option hidden
+      expect(screen.queryByRole('option', { name: 'No currency' })).not.toBeInTheDocument();
+
+      // Open custom mode, then scan a receipt detecting PHP (same as current value!)
+      await user.selectOptions(screen.getByLabelText('Currency'), '__custom__');
+      expect(screen.getByLabelText('Custom 3-letter currency code')).toBeInTheDocument();
+      await user.upload(
+        screen.getByLabelText('Receipt (optional)'),
+        new File(['php'], 'php.jpg', { type: 'image/jpeg' })
+      );
+      await waitFor(() => {
+        expect(screen.queryByLabelText('Custom 3-letter currency code')).not.toBeInTheDocument();
+      });
+      expect(screen.getByLabelText('Currency')).toHaveValue('PHP');
+      unmount();
+
+      // Editing a tagged expense in an event without defaultCurrency still exposes No currency
+      localStorage.setItem('settleit_state', JSON.stringify({
+        events: [
+          {
+            ...SEEDED_STATE.events[0],
+            defaultCurrency: '$$$',
+            expenses: eventWithDefault.events[0].expenses,
+          },
+        ],
+        activeEventId: 'evt-1',
+      }));
+      render(
+        <AppProvider>
+          <ExpenseForm expense={eventWithDefault.events[0].expenses[0]} />
+        </AppProvider>
+      );
+      expect(screen.getByRole('option', { name: 'No currency' })).toBeInTheDocument();
+    } finally {
+      restoreImage();
+    }
+  });
+
+  it('syncs currency when activeEvent switches while mounted and closes custom mode', async () => {
+    const user = userEvent.setup();
+    const state: AppState = {
+      events: [
+        { ...SEEDED_STATE.events[0], id: 'evt-a', name: 'Event A', defaultCurrency: 'PHP' },
+        { ...SEEDED_STATE.events[0], id: 'evt-b', name: 'Event B', defaultCurrency: 'USD' },
+      ],
+      activeEventId: 'evt-a',
+    };
+    localStorage.setItem('settleit_state', JSON.stringify(state));
+
+    function Harness() {
+      const { selectEvent } = useApp();
+      return (
+        <>
+          <button type="button" onClick={() => selectEvent('evt-b')}>Switch to B</button>
+          <ExpenseForm />
+        </>
+      );
+    }
+
+    render(
+      <AppProvider>
+        <Harness />
+      </AppProvider>
+    );
+
+    const currencySelect = screen.getByLabelText('Currency');
+    expect(currencySelect).toHaveValue('PHP');
+    await user.selectOptions(currencySelect, '__custom__');
+    expect(screen.getByLabelText('Custom 3-letter currency code')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Switch to B' }));
+    expect(screen.queryByLabelText('Custom 3-letter currency code')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Currency')).toHaveValue('USD');
+  });
+
+  it('uses latest currency from activeCurrencyRef when an in-flight scan resolves without currency', async () => {
+    const restoreImage = mockImageProcessing();
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
+    let resolveScan!: (value: {
+      merchant: string;
+      items: Array<{ name: string; amount: number }>;
+      tax: number;
+      total: number;
+    }) => void;
+    const delayedScanner = {
+      scan: jest.fn(
+        () =>
+          new Promise<{
+            merchant: string;
+            items: Array<{ name: string; amount: number }>;
+            tax: number;
+            total: number;
+          }>(resolve => {
+            resolveScan = resolve;
+          })
+      ),
+    };
+
+    try {
+      const user = userEvent.setup();
+      localStorage.setItem(
+        'settleit_state',
+        JSON.stringify({
+          events: [{ ...SEEDED_STATE.events[0], defaultCurrency: 'PHP' }],
+          activeEventId: 'evt-1',
+        })
+      );
+
+      render(
+        <AppProvider>
+          <ExpenseForm scanner={delayedScanner} />
+        </AppProvider>
+      );
+
+      await user.upload(
+        screen.getByLabelText('Receipt (optional)'),
+        new File(['receipt'], 'receipt.jpg', { type: 'image/jpeg' })
+      );
+      await waitFor(() => expect(delayedScanner.scan).toHaveBeenCalledTimes(1));
+
+      await user.selectOptions(screen.getByLabelText('Currency'), 'JPY');
+      await act(async () => {
+        resolveScan({
+          merchant: 'Ramen Shop',
+          items: [{ name: 'Ramen', amount: 1200 }],
+          tax: 120,
+          total: 1320,
+        });
+      });
+
+      expect(await screen.findByText(/tax ¥120\.00, total ¥1320\.00/i)).toBeInTheDocument();
     } finally {
       restoreImage();
     }

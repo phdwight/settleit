@@ -335,6 +335,76 @@ describe('AppProvider (useApp)', () => {
     ).rejects.toThrow();
     expect(result.current.events).toHaveLength(0);
   });
+
+  it('tracks defaultCurrency, expense/payment currencies, and separated currencySummaries', () => {
+    const { result } = renderHook(() => useApp(), { wrapper });
+    act(() => result.current.createEvent('Asia Trip', 'php'));
+    expect(result.current.activeEvent?.defaultCurrency).toBe('PHP');
+
+    act(() => result.current.addParticipant('Alice'));
+    act(() => result.current.addParticipant('Bob'));
+    const [alice, bob] = result.current.participants;
+
+    act(() => {
+      result.current.addExpense({
+        description: 'Manila Dinner',
+        amount: 1000,
+        currency: 'PHP',
+        paidBy: [{ userId: alice.id, amount: 1000 }],
+        splitType: 'equal',
+        participantIds: [alice.id, bob.id],
+      });
+      result.current.addExpense({
+        description: 'Hotel Deposit',
+        amount: 100,
+        currency: 'usd',
+        paidBy: [{ userId: bob.id, amount: 100 }],
+        splitType: 'equal',
+        participantIds: [alice.id, bob.id],
+      });
+    });
+
+    expect(result.current.currencySummaries.map(g => g.currencyKey)).toEqual(['PHP', 'USD']);
+    expect(result.current.currencySummaries[0].totalSpent).toBe(1000);
+    expect(result.current.currencySummaries[1].totalSpent).toBe(100);
+    expect(result.current.debts).toEqual([
+      { from: bob.id, to: alice.id, amount: 500, currency: 'PHP' },
+      { from: alice.id, to: bob.id, amount: 50, currency: 'USD' },
+    ]);
+
+    act(() => result.current.addPayment(bob.id, alice.id, 500, 'GCash', 'php'));
+    expect(result.current.payments[0].currency).toBe('PHP');
+    expect(result.current.currencySummaries[0].debts).toEqual([]);
+    expect(result.current.currencySummaries[1].debts).toEqual([
+      { from: alice.id, to: bob.id, amount: 50, currency: 'USD' },
+    ]);
+
+    const usdExpenseId = result.current.expenses[1].id;
+    act(() =>
+      result.current.updateExpense(usdExpenseId, {
+        description: 'Hotel Deposit',
+        amount: 100,
+        currency: 'EUR',
+        paidBy: [{ userId: bob.id, amount: 100 }],
+        splitType: 'equal',
+        participantIds: [alice.id, bob.id],
+      })
+    );
+    expect(result.current.currencySummaries.map(g => g.currencyKey)).toEqual(['PHP', 'EUR']);
+
+    act(() =>
+      result.current.updateExpense(usdExpenseId, {
+        description: 'Hotel Deposit',
+        amount: 100,
+        currency: undefined,
+        paidBy: [{ userId: bob.id, amount: 100 }],
+        splitType: 'equal',
+        participantIds: [alice.id, bob.id],
+      })
+    );
+    expect(result.current.expenses[1].currency).toBeUndefined();
+    expect(result.current.currencySummaries.map(g => g.currencyKey)).toEqual(['PHP', '']);
+  });
 });
 
 describe('useApp outside a provider', () => {

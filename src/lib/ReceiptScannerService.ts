@@ -1,4 +1,5 @@
 import type { IReceiptScanner, ParsedReceipt, ReceiptScannerConfig } from './types';
+import { normalizeCurrency } from './currency';
 import { isMonetaryZero, roundCents } from './money';
 import { DEFAULT_VISION_MODELS } from './scannerSettings';
 
@@ -30,7 +31,8 @@ export const RECEIPT_EXTRACTION_PROMPT = [
   '- items: every purchased line item with its final line total amount (if a quantity > 1 is shown, use the line total, not the unit price). Include discounts or coupons listed separately as negative amounts. Do NOT include subtotal, tax, VAT, service charge, tip, cash tendered, change, or grand total as items.',
   '- tax: total tax, VAT, service charge, or extra fees that are NOT already included in the item prices. If the receipt is VAT-inclusive (meaning the listed item prices already sum to the printed grand total), set tax to 0.',
   '- total: the exact final grand total printed on the receipt.',
-  '- If the image is unreadable, blurry, or not a receipt, return merchant "", items [], tax 0, and total 0 — do not guess or invent values.',
+  '- currency: 3-letter ISO 4217 currency code (e.g. PHP, USD, EUR, JPY) if clearly indicated on the receipt, otherwise empty string.',
+  '- If the image is unreadable, blurry, or not a receipt, return merchant "", items [], tax 0, total 0, and currency "" — do not guess or invent values.',
 ].join('\n');
 
 export function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } {
@@ -108,7 +110,9 @@ export function normalizeParsedReceipt(raw: unknown): ParsedReceipt {
     );
   }
 
-  return { merchant, items, tax, total };
+  const currency = normalizeCurrency(data.currency);
+
+  return { merchant, items, tax, total, ...(currency ? { currency } : {}) };
 }
 
 function classifyHttpError(status: number, bodyText: string): ReceiptScanError {
@@ -238,8 +242,9 @@ export class ReceiptScannerService implements IReceiptScanner {
               },
               tax: { type: 'NUMBER' },
               total: { type: 'NUMBER' },
+              currency: { type: 'STRING' },
             },
-            required: ['merchant', 'items', 'tax', 'total'],
+            required: ['merchant', 'items', 'tax', 'total', 'currency'],
           },
         },
       }),
@@ -319,8 +324,9 @@ export class ReceiptScannerService implements IReceiptScanner {
                 },
                 tax: { type: 'number' },
                 total: { type: 'number' },
+                currency: { type: 'string' },
               },
-              required: ['merchant', 'items', 'tax', 'total'],
+              required: ['merchant', 'items', 'tax', 'total', 'currency'],
               additionalProperties: false,
             },
           },
