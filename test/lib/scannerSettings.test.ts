@@ -37,9 +37,43 @@ describe('scannerSettings', () => {
     });
   });
 
+  it('defaults Gemini model to gemini-3.8-flash and falls back on omitted or blank stored model', () => {
+    expect(DEFAULT_VISION_MODELS.gemini).toBe('gemini-3.8-flash');
+
+    localStorage.setItem(
+      SCANNER_STORAGE_KEY,
+      JSON.stringify({ provider: 'gemini', apiKey: 'AIza-omitted' })
+    );
+    expect(loadScannerConfig()).toEqual({
+      provider: 'gemini',
+      apiKey: 'AIza-omitted',
+      model: 'gemini-3.8-flash',
+    });
+
+    localStorage.setItem(
+      SCANNER_STORAGE_KEY,
+      JSON.stringify({ provider: 'gemini', apiKey: 'AIza-blank', model: '   ' })
+    );
+    expect(loadScannerConfig()).toEqual({
+      provider: 'gemini',
+      apiKey: 'AIza-blank',
+      model: 'gemini-3.8-flash',
+    });
+
+    localStorage.setItem(
+      SCANNER_STORAGE_KEY,
+      JSON.stringify({ provider: 'gemini', apiKey: 'AIza-custom', model: 'gemini-2.5-pro' })
+    );
+    expect(loadScannerConfig()).toEqual({
+      provider: 'gemini',
+      apiKey: 'AIza-custom',
+      model: 'gemini-2.5-pro',
+    });
+  });
+
   it('clears config when saving an empty API key', () => {
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.6-flash' });
-    saveScannerConfig({ provider: 'gemini', apiKey: '   ', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: '   ', model: 'gemini-3.8-flash' });
     expect(loadScannerConfig()).toBeNull();
   });
 
@@ -70,7 +104,7 @@ describe('scannerSettings', () => {
     const listener = jest.fn();
     const unsubscribe = subscribeScannerConfig(listener);
 
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-1', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-1', model: 'gemini-3.8-flash' });
     expect(listener).toHaveBeenCalledTimes(1);
     const snap1 = getScannerConfigSnapshot();
     const snap2 = getScannerConfigSnapshot();

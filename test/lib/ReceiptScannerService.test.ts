@@ -123,7 +123,7 @@ describe('ReceiptScannerService', () => {
       const parsed = await service.scan(SAMPLE_IMAGE, {
         provider: 'gemini',
         apiKey: 'AIza-123',
-        model: 'gemini-3.6-flash',
+        model: 'gemini-3.8-flash',
       });
 
       expect(parsed).toEqual({
@@ -135,7 +135,7 @@ describe('ReceiptScannerService', () => {
 
       const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent'
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
       );
       expect(init.headers['x-goog-api-key']).toBe('AIza-123');
       const sentBody = JSON.parse(init.body);
@@ -164,11 +164,38 @@ describe('ReceiptScannerService', () => {
       await service.scan(SAMPLE_IMAGE, {
         provider: 'gemini',
         apiKey: 'AIza-123',
-        model: 'models/gemini-3.6-flash',
+        model: 'models/gemini-3.8-flash',
       });
 
       expect(fetchMock.mock.calls[0][0]).toBe(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent'
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
+      );
+    });
+
+    it('falls back to gemini-3.8-flash when model is blank', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: JSON.stringify({ merchant: 'Cafe', items: [{ name: 'Coffee', amount: 5 }], tax: 0, total: 5 }) },
+                ],
+              },
+            },
+          ],
+        })
+      );
+
+      const service = new ReceiptScannerService(fetchMock);
+      await service.scan(SAMPLE_IMAGE, {
+        provider: 'gemini',
+        apiKey: 'AIza-123',
+        model: '   ',
+      });
+
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
       );
     });
   });

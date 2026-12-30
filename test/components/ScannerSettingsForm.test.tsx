@@ -6,7 +6,7 @@ import { AppProvider } from '@/contexts/AppContext';
 import { ScannerSettingsForm } from '@/components/ScannerSettingsForm';
 import { MoreMenu } from '@/components/MoreMenu';
 import { ExpenseForm } from '@/components/ExpenseForm';
-import { DEFAULT_VISION_MODELS, saveScannerConfig } from '@/lib/scannerSettings';
+import { DEFAULT_VISION_MODELS, loadScannerConfig, saveScannerConfig } from '@/lib/scannerSettings';
 import type { AppState } from '@/lib/types';
 
 const SEEDED_STATE: AppState = {
@@ -36,6 +36,7 @@ describe('ScannerSettingsForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Please enter an API key.');
 
     const modelInput = screen.getByLabelText('Model');
+    expect(modelInput).toHaveValue('gemini-3.8-flash');
     expect(modelInput).toHaveValue(DEFAULT_VISION_MODELS.gemini);
 
     await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
@@ -54,6 +55,37 @@ describe('ScannerSettingsForm', () => {
     await user.click(screen.getByRole('button', { name: 'Remove key' }));
     expect(await screen.findByRole('status')).toHaveTextContent('API key removed from this device.');
     expect(keyInput).toHaveValue('');
+  });
+
+  it('restores gemini-3.8-flash on provider round-trip, preserves custom model, and defaults blank model on save', async () => {
+    const user = userEvent.setup();
+    render(<ScannerSettingsForm />);
+
+    const modelInput = screen.getByLabelText('Model');
+    expect(modelInput).toHaveValue('gemini-3.8-flash');
+
+    await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
+    expect(modelInput).toHaveValue('gpt-4o-mini');
+
+    await user.click(screen.getByRole('radio', { name: 'Google Gemini' }));
+    expect(modelInput).toHaveValue('gemini-3.8-flash');
+
+    await user.clear(modelInput);
+    await user.type(modelInput, 'gemini-2.5-pro');
+    await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
+    expect(modelInput).toHaveValue('gemini-2.5-pro');
+
+    await user.click(screen.getByRole('radio', { name: 'Google Gemini' }));
+    await user.clear(modelInput);
+    await user.type(screen.getByLabelText('API key'), 'AIza-default-save');
+    await user.click(screen.getByRole('button', { name: 'Save scanner settings' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Scanner settings saved locally.');
+    expect(loadScannerConfig()).toEqual({
+      provider: 'gemini',
+      apiKey: 'AIza-default-save',
+      model: 'gemini-3.8-flash',
+    });
   });
 
   it('syncs MoreMenu scanner badge live when configured inline in ExpenseForm', async () => {
@@ -80,7 +112,7 @@ describe('ScannerSettingsForm', () => {
 
   it('warns in MoreMenu clear-all dialog that saved scanner API keys will be deleted', async () => {
     localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
-    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-x', model: 'gemini-3.6-flash' });
+    saveScannerConfig({ provider: 'gemini', apiKey: 'AIza-x', model: 'gemini-3.8-flash' });
     const user = userEvent.setup();
 
     render(
