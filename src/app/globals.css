@@ -591,6 +591,13 @@ body {
   object-fit: cover;
 }
 
+.receipt-photo-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
 .receipt-remove {
   position: absolute;
   top: -0.25rem;

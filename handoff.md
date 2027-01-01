@@ -16,7 +16,7 @@ Key product traits:
 - **No backend, no account.** All data lives in the browser's `localStorage`.
 - **PWA-style offline.** A service worker caches the shell so it runs without network.
 - **Multi-payer aware.** A single expense can have several payers, each with their own amount.
-- **Receipt attachments.** Optional base64 receipt image per expense.
+- **Receipt attachments.** Optional base64 receipt photos per expense (up to five, for long receipts), taken with the camera or picked from the library.
 - **Export / import.** Events can be serialized to JSON for backup or sharing.
 - **Greedy debt simplification.** Minimizes the number of payback transactions.
 
@@ -71,6 +71,7 @@ src/
       ManualSplitStrategy.ts
       PercentageSplitStrategy.ts
       ItemizedSplitStrategy.ts
+    receiptImages.ts       Receipt photo list helper (`getReceiptImages`) and `MAX_RECEIPT_PHOTOS`
     receiptValidation.ts   Pure validators for itemized receipts and percentages
     participantGuards.ts   Removal guards (payer, exclusive item, sole percentage)
     personBreakdown.ts     Per-person itemized breakdown with exact cent reconciliation
@@ -82,7 +83,7 @@ src/
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (settleit-v13: shell + bundle precache, SKIP_WAITING updates)
+  sw.js             Service worker (settleit-v14: shell + bundle precache, SKIP_WAITING updates)
   manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
   icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
@@ -115,6 +116,7 @@ AppState = { events: Event[]; activeEventId: string | null }
 - [`ScannerSettingsForm`](src/components/ScannerSettingsForm.tsx) shows a "Get your … API key" link under the key field that follows the selected provider (`API_KEY_URLS` in [`scannerSettings`](src/lib/scannerSettings.ts)) and opens in a new tab.
 - API keys and model preferences live in `localStorage` under `settleit_scanner_config` via [`scannerSettings`](src/lib/scannerSettings.ts) (subscribed via [`useScannerConfig`](src/hooks/useScannerConfig.ts)) — intentionally separate from `settleit_state` so keys are never included in exported event JSON.
 - Uploaded receipts are downscaled twice: `800px / 0.6` for `localStorage` storage and `1600px / 0.85` in memory for OCR/vision clarity.
+- **Camera and long receipts.** [`ExpenseForm`](src/components/ExpenseForm.tsx) has the regular file input (now `multiple`) plus a "Take photo" button wired to a hidden `<input capture="environment">`, which opens the camera on phones and falls back to the file picker elsewhere. Each upload is *added* as the next photo (up to `MAX_RECEIPT_PHOTOS` = 5 in [`receiptImages`](src/lib/receiptImages.ts)) and all photos are re-scanned together; the one exception is a *single* unreadable photo awaiting a decision: the next upload *replaces* it (the camera button then reads "Retake photo" and **Recapture** is offered). With several unreadable photos Recapture is not offered; the user removes the unclear photo with ✕ and adds it again (removing a photo clears the unreadable prompt, so the retake is added even when one photo is left). The first photo is stored in `Expense.receiptImage` and the rest in `Expense.moreReceiptImages` (read both through `getReceiptImages`), so old data and old exports stay valid. `IReceiptScanner.scan` takes one image or a list; with several, the prompt adds `MULTI_PHOTO_PROMPT` (consecutive parts of one receipt, count overlapping lines once) and every provider request carries all images in order. As a safety net, `mergeOverlapDuplicates` runs on multi-photo results: when items + tax exceed the printed total and there is exactly one way of dropping repeated lines (same name and price, discounts included) that makes them match it, those repeats are removed and reported as `ParsedReceipt.mergedDuplicates` (shown in the scan status). It never merges without that proof, or when more than one set of repeats (or both the tax-on-top and tax-inclusive readings) would fit, because a receipt can genuinely list the same item twice.
 - [`receiptValidation`](src/lib/receiptValidation.ts) enforces that items + tax equal the expense total, tax is non-negative, every non-zero item has at least one assignee, and percentages total 100%.
 - When no API key is configured, [`ExpenseForm`](src/components/ExpenseForm.tsx) shows an up-front notice explaining that a Google Gemini, OpenAI, or Anthropic API key is required for receipt upload and scanning. If a scan yields no readable data (`unreadableReceipt` or `invalidResponse`), the user must choose **Recapture**, **Delete image**, or **Retain image** (which keeps the image, switches to `itemized`, and enforces manually entered named items before saving).
 - [`participantGuards`](src/lib/participantGuards.ts) blocks removing anyone who paid an expense, exclusively owns a non-zero itemized line item, or holds 100% of a percentage split; removing a shared member renormalizes surviving percentage splits to 100% and recalculates shared itemized splits.
@@ -140,7 +142,7 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v13`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v14`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
 - [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
 - [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 
@@ -208,7 +210,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
-- `npm test` — Jest (currently 31 suites / 314 tests). Add `--coverage`
+- `npm test` — Jest (currently 33 suites / 343 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 
@@ -378,7 +380,7 @@ Every user-visible change must remain i18n-ready:
 - [ ] `handoff.md` / `README.md` updated if conventions or surface area
       changed.
 - [ ] No new top-level dependencies added without a clear justification.
-- [ ] Service worker `CACHE_NAME` bumped if the shell changed.
+- [ ] Service worker `CACHE_NAME` bumped if the shell changed (edit the version string in place; `test/public/sw.test.ts` fails if the file is emptied or the docs name another version).
 
 ---
 

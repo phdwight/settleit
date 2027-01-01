@@ -35,6 +35,16 @@ export const RECEIPT_EXTRACTION_PROMPT = [
   '- If the image is unreadable, blurry, or not a receipt, return merchant "", items [], tax 0, total 0, and currency "" — do not guess or invent values.',
 ].join('\n');
 
+/** Added to the prompt when one long receipt arrives as several photos. */
+export const MULTI_PHOTO_PROMPT =
+  'The images are consecutive photos of ONE long receipt, in order from top to bottom. Treat them as a single receipt. Neighbouring photos overlap: the last lines of one photo are usually repeated at the top of the next. A printed line that appears in two photos is ONE item - list it once, never twice. Keep two entries only when the receipt itself prints the same item on two separate lines. Before answering, check that the items plus tax add up to the printed grand total; if they add up to more, you have most likely counted an overlapping line twice - remove the repeat.';
+
+function buildPrompt(imageCount: number): string {
+  return imageCount > 1
+    ? `${RECEIPT_EXTRACTION_PROMPT}\n${MULTI_PHOTO_PROMPT}`
+    : RECEIPT_EXTRACTION_PROMPT;
+}
+
 export function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } {
   const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl.trim());
   if (!match) {
@@ -140,6 +150,104 @@ const RECEIPT_JSON_SCHEMA = {
   additionalProperties: false,
 };
 
+interface RepeatGroup {
+  /** Indices of every copy after the first, in receipt order. */
+  extraIndices: number[];
+  cents: number;
+}
+
+/**
+ * Every way of dropping repeated lines so the dropped amounts sum to exactly
+ * `target` cents, as "how many extra copies to drop" per group. Stops after
+ * two, which is all the caller needs to tell "unique" from "ambiguous", and
+ * returns null when the search budget runs out.
+ */
+function findRemovals(groups: RepeatGroup[], target: number): number[][] | null {
+  // Reachable range of the groups from each position on, for pruning.
+  const maxFrom = new Array<number>(groups.length + 1).fill(0);
+  const minFrom = new Array<number>(groups.length + 1).fill(0);
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const span = groups[i].cents * groups[i].extraIndices.length;
+    maxFrom[i] = maxFrom[i + 1] + Math.max(0, span);
+    minFrom[i] = minFrom[i + 1] + Math.min(0, span);
+  }
+
+  const found: number[][] = [];
+  const counts = new Array<number>(groups.length).fill(0);
+  let steps = 0;
+  let exhausted = false;
+  const search = (index: number, remaining: number): void => {
+    if (exhausted || found.length >= 2) return;
+    if (++steps > 20000) {
+      exhausted = true;
+      return;
+    }
+    if (remaining < minFrom[index] || remaining > maxFrom[index]) return;
+    if (index === groups.length) {
+      if (remaining === 0 && counts.some(count => count > 0)) found.push([...counts]);
+      return;
+    }
+    for (let count = 0; count <= groups[index].extraIndices.length; count++) {
+      counts[index] = count;
+      search(index + 1, remaining - count * groups[index].cents);
+    }
+    counts[index] = 0;
+  };
+  search(0, target);
+  return exhausted ? null : found;
+}
+
+/**
+ * Safety net for a receipt photographed in several overlapping shots: when
+ * the items add up to more than the printed total and there is exactly one
+ * way of dropping repeated lines (same name and price) that makes them match
+ * it, those repeats are the overlap and are merged away. Without that proof
+ * nothing is removed, because a receipt can genuinely list the same item twice.
+ */
+export function mergeOverlapDuplicates(receipt: ParsedReceipt): ParsedReceipt {
+  const toCents = (value: number) => Math.round(value * 100);
+  const totalCents = toCents(receipt.total);
+  const itemsCents = receipt.items.reduce((sum, item) => sum + toCents(item.amount), 0);
+  const taxCents = toCents(receipt.tax);
+  if (totalCents <= 0 || itemsCents + taxCents <= totalCents) return receipt;
+
+  // Group identical lines; every copy after the first is a candidate repeat.
+  // Discounts (negative lines) repeat in an overlap too; free lines prove nothing.
+  const byKey = new Map<string, RepeatGroup>();
+  receipt.items.forEach((item, index) => {
+    const cents = toCents(item.amount);
+    if (cents === 0) return;
+    const key = `${item.name.trim().toLowerCase()}|${cents}`;
+    const group = byKey.get(key);
+    if (group) group.extraIndices.push(index);
+    else byKey.set(key, { extraIndices: [], cents });
+  });
+  const groups = Array.from(byKey.values()).filter(group => group.extraIndices.length > 0);
+  if (groups.length === 0) return receipt;
+
+  // Two readings of the numbers: tax charged on top of the items, or prices
+  // that already include it (the items alone should then equal the total).
+  const onTop = findRemovals(groups, itemsCents + taxCents - totalCents);
+  const inclusive =
+    taxCents > 0 && itemsCents > totalCents ? findRemovals(groups, itemsCents - totalCents) : [];
+  if (!onTop || !inclusive || onTop.length + inclusive.length !== 1) return receipt;
+
+  const counts = onTop[0] ?? inclusive[0];
+  const removed = new Set<number>();
+  groups.forEach((group, i) => {
+    // Drop the later copies, keeping the first occurrence in place.
+    for (const index of group.extraIndices.slice(group.extraIndices.length - counts[i])) {
+      removed.add(index);
+    }
+  });
+  return {
+    ...receipt,
+    items: receipt.items.filter((_, index) => !removed.has(index)),
+    tax: onTop.length === 1 ? receipt.tax : 0,
+    mergedDuplicates: removed.size,
+  };
+}
+
 function classifyHttpError(status: number, bodyText: string): ReceiptScanError {
   let detail = '';
   let hasApiKeyInvalidReason = false;
@@ -194,10 +302,11 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   async scan(
-    imageDataUrl: string,
+    images: string | string[],
     config: ReceiptScannerConfig,
     signal?: AbortSignal
   ): Promise<ParsedReceipt> {
+    const imageDataUrls = Array.isArray(images) ? images : [images];
     const apiKey = config.apiKey.trim();
     if (!apiKey) {
       throw new ReceiptScanError('noApiKey', 'API key is required.');
@@ -206,14 +315,18 @@ export class ReceiptScannerService implements IReceiptScanner {
 
     try {
       let rawText: string;
-      if (config.provider === 'gemini') {
-        rawText = await this.callGemini(imageDataUrl, apiKey, model, signal);
-      } else if (config.provider === 'anthropic') {
-        rawText = await this.callAnthropic(imageDataUrl, apiKey, model, signal);
-      } else {
-        rawText = await this.callOpenAI(imageDataUrl, apiKey, model, signal);
+      if (imageDataUrls.length === 0) {
+        throw new ReceiptScanError('invalidImage', 'No receipt image to scan.');
       }
-      return normalizeParsedReceipt(parseJsonText(rawText));
+      if (config.provider === 'gemini') {
+        rawText = await this.callGemini(imageDataUrls, apiKey, model, signal);
+      } else if (config.provider === 'anthropic') {
+        rawText = await this.callAnthropic(imageDataUrls, apiKey, model, signal);
+      } else {
+        rawText = await this.callOpenAI(imageDataUrls, apiKey, model, signal);
+      }
+      const receipt = normalizeParsedReceipt(parseJsonText(rawText));
+      return imageDataUrls.length > 1 ? mergeOverlapDuplicates(receipt) : receipt;
     } catch (err) {
       if (err instanceof ReceiptScanError) throw err;
       if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
@@ -227,12 +340,12 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   private async callGemini(
-    imageDataUrl: string,
+    imageDataUrls: string[],
     apiKey: string,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
-    const { mimeType, base64 } = parseDataUrl(imageDataUrl);
+    const images = imageDataUrls.map(parseDataUrl);
     const normalizedModel = model.replace(/^models\//i, '');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(normalizedModel)}:generateContent`;
 
@@ -247,8 +360,8 @@ export class ReceiptScannerService implements IReceiptScanner {
           {
             role: 'user',
             parts: [
-              { text: RECEIPT_EXTRACTION_PROMPT },
-              { inlineData: { mimeType, data: base64 } },
+              { text: buildPrompt(images.length) },
+              ...images.map(({ mimeType, base64 }) => ({ inlineData: { mimeType, data: base64 } })),
             ],
           },
         ],
@@ -304,12 +417,12 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   private async callOpenAI(
-    imageDataUrl: string,
+    imageDataUrls: string[],
     apiKey: string,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
-    parseDataUrl(imageDataUrl);
+    imageDataUrls.forEach(parseDataUrl);
     const response = await this.fetchImpl('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -322,11 +435,11 @@ export class ReceiptScannerService implements IReceiptScanner {
           {
             role: 'user',
             content: [
-              { type: 'text', text: RECEIPT_EXTRACTION_PROMPT },
-              {
+              { type: 'text', text: buildPrompt(imageDataUrls.length) },
+              ...imageDataUrls.map(url => ({
                 type: 'image_url',
-                image_url: { url: imageDataUrl, detail: 'high' },
-              },
+                image_url: { url, detail: 'high' },
+              })),
             ],
           },
         ],
@@ -358,12 +471,12 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   private async callAnthropic(
-    imageDataUrl: string,
+    imageDataUrls: string[],
     apiKey: string,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
-    const { mimeType, base64 } = parseDataUrl(imageDataUrl);
+    const images = imageDataUrls.map(parseDataUrl);
     const response = await this.fetchImpl('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -380,8 +493,11 @@ export class ReceiptScannerService implements IReceiptScanner {
           {
             role: 'user',
             content: [
-              { type: 'image', source: { type: 'base64', media_type: mimeType, data: base64 } },
-              { type: 'text', text: RECEIPT_EXTRACTION_PROMPT },
+              ...images.map(({ mimeType, base64 }) => ({
+                type: 'image',
+                source: { type: 'base64', media_type: mimeType, data: base64 },
+              })),
+              { type: 'text', text: buildPrompt(images.length) },
             ],
           },
         ],

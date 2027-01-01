@@ -33,6 +33,7 @@ interface ExpenseInputParams {
   receiptBreakdown?: ReceiptBreakdown;
   participantIds: string[];
   receiptImage?: string;
+  moreReceiptImages?: string[];
 }
 
 interface AppContextValue {
@@ -210,6 +211,13 @@ export function reducer(state: AppState, action: Action): AppState {
   }
 }
 
+/** Extra photos only make sense alongside a first one; omit the field when empty. */
+function extraReceiptImages(params: ExpenseInputParams): string[] | undefined {
+  return params.receiptImage && params.moreReceiptImages?.length
+    ? params.moreReceiptImages
+    : undefined;
+}
+
 const AppContext = createContext<AppContextValue | null>(null);
 const storage = new StorageService();
 const calculator = new SplitCalculator();
@@ -307,6 +315,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       splitType: params.splitType,
       splits,
       receiptImage: params.receiptImage,
+      moreReceiptImages: extraReceiptImages(params),
       receiptBreakdown: params.splitType === 'itemized' ? params.receiptBreakdown : undefined,
       splitPercentages: params.splitType === 'percentage' ? params.percentages : undefined,
       createdAt: Date.now(),
@@ -337,6 +346,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           splitType: params.splitType,
           splits,
           receiptImage: params.receiptImage,
+          moreReceiptImages: extraReceiptImages(params),
           receiptBreakdown: params.splitType === 'itemized' ? params.receiptBreakdown : undefined,
           splitPercentages: params.splitType === 'percentage' ? params.percentages : undefined,
         },

@@ -146,6 +146,50 @@ describe('EventExportService', () => {
       expect(result.expenses[1].createdAt).toBe(7);
     });
 
+    it('keeps only embedded extra receipt photos, capped, and only alongside a first photo', async () => {
+      const base = {
+        description: 'Long receipt',
+        amount: 5,
+        paidBy: [{ userId: 'u1', amount: 5 }],
+        splitType: 'equal',
+        splits: [{ userId: 'u1', amount: 5 }],
+        createdAt: 1,
+      };
+      const data = JSON.stringify({
+        version: 1,
+        event: {
+          ...mockEvent,
+          expenses: [
+            {
+              ...base,
+              id: 'e1',
+              receiptImage: 'data:image/jpeg;base64,AAAA',
+              moreReceiptImages: [
+                'data:image/jpeg;base64,BBBB',
+                'https://example.com/tracker.png',
+                42,
+                'data:image/jpeg;base64,CCCC',
+                'data:image/jpeg;base64,DDDD',
+                'data:image/jpeg;base64,EEEE',
+                'data:image/jpeg;base64,FFFF',
+              ],
+            },
+            { ...base, id: 'e2', moreReceiptImages: ['data:image/jpeg;base64,BBBB'] },
+            { ...base, id: 'e3', receiptImage: 'data:image/jpeg;base64,AAAA', moreReceiptImages: 'nope' },
+          ],
+        },
+      });
+      const result = await service.import(makeFile(data));
+      expect(result.expenses[0].moreReceiptImages).toEqual([
+        'data:image/jpeg;base64,BBBB',
+        'data:image/jpeg;base64,CCCC',
+        'data:image/jpeg;base64,DDDD',
+        'data:image/jpeg;base64,EEEE',
+      ]);
+      expect(result.expenses[1].moreReceiptImages).toBeUndefined();
+      expect(result.expenses[2].moreReceiptImages).toBeUndefined();
+    });
+
     it('sanitizes malformed receiptBreakdown fields on import', async () => {
       const data = JSON.stringify({
         version: 1,

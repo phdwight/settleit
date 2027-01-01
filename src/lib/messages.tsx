@@ -127,6 +127,8 @@ export const messages = {
     removeAria: (description: string) => `Remove expense: ${description}`,
     receiptAlt: 'Receipt',
     viewReceipt: 'View receipt',
+    viewReceiptPhoto: (index: number, total: number) => `View receipt photo ${index} of ${total}`,
+    receiptPhotoCount: (count: number) => `${count} ${plural(count, 'photo')}`,
     receiptFullAlt: 'Receipt full view',
     closeReceiptAria: 'Close receipt',
     needParticipants: 'Add at least one participant before adding expenses.',
@@ -185,6 +187,19 @@ export const messages = {
     rescanButton: 'Re-scan',
     cancelScanButton: 'Cancel scan',
     removeReceiptAria: 'Remove receipt',
+    removePhotoAria: (index: number, total: number) => `Remove receipt photo ${index} of ${total}`,
+    photoAlt: (index: number, total: number) => `Receipt photo ${index} of ${total}`,
+    takePhotoButton: 'Take photo',
+    addPhotoButton: 'Add another photo',
+    retakePhotoButton: 'Retake photo',
+    retakeHint: 'The new photo replaces the unreadable one.',
+    unreadableMultiHint:
+      'To retake an unclear photo, remove it with ✕ and add it again; all photos are then scanned again.',
+    cameraInputAria: 'Take a receipt photo with the camera',
+    multiPhotoHint: (max: number) =>
+      `Long receipt? Add up to ${max} photos from top to bottom, overlapping a little. They are scanned together as one receipt.`,
+    photoLimitReached: (max: number) => `Maximum of ${max} photos reached.`,
+    photosIgnored: (max: number) => `Only ${max} photos fit on one expense; the extra photos were not added.`,
     previewAlt: 'Receipt preview',
     applyButton: 'Apply',
     unknownParticipant: 'Unknown',
@@ -196,10 +211,13 @@ export const messages = {
     scanCanceled: 'Receipt scan canceled.',
     scannedSummary: (itemCount: number, tax: string, total: string) =>
       `Found ${itemCount} ${plural(itemCount, 'item')}, tax ${tax}, total ${total}. Review and assign items below.`,
+    mergedDuplicates: (count: number) =>
+      `Merged ${count} repeated ${plural(count, 'line')} from overlapping photos.`,
     unreadableNotice:
       'No data could be extracted from this receipt. The image may be blurry, cut off, or unreadable. Choose what to do with it:',
     recaptureButton: 'Recapture',
     deleteImageButton: 'Delete image',
+    deleteAllPhotosButton: 'Delete all photos',
     retainImageButton: 'Retain image',
     retainedManualNotice:
       'Image retained. Manually enter the items and prices from this receipt below.',
@@ -258,6 +276,8 @@ export const messages = {
     errors: {
       unreadableUnresolved:
         'No data was extracted from the uploaded receipt. Choose Recapture, Delete image, or Retain image before saving.',
+      unreadableUnresolvedMulti:
+        'No data was extracted from the uploaded receipt photos. Remove an unclear photo with ✕ and add it again, or choose Delete all photos or Retain image before saving.',
       retainedRequiresItems:
         'Because you retained an unreadable receipt image, switch to By item and manually enter its items (or delete/recapture the image).',
       retainedNoItems: 'Enter the items from the retained receipt image before saving.',

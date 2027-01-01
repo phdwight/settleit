@@ -10,6 +10,7 @@ import type {
 import { normalizeCurrency } from './currency';
 import { generateId } from './generateId';
 import { roundCents } from './money';
+import { MAX_RECEIPT_PHOTOS } from './receiptImages';
 
 export interface ExportData {
   version: number;
@@ -120,6 +121,12 @@ function parseExpense(raw: unknown): Expense {
     typeof raw.receiptImage === 'string' && raw.receiptImage.startsWith('data:image/')
       ? raw.receiptImage
       : undefined;
+  const moreReceiptImages =
+    receiptImage && Array.isArray(raw.moreReceiptImages)
+      ? raw.moreReceiptImages
+          .filter((img): img is string => typeof img === 'string' && img.startsWith('data:image/'))
+          .slice(0, MAX_RECEIPT_PHOTOS - 1)
+      : [];
 
   return {
     id: stringOr(raw.id, generateId()),
@@ -130,6 +137,7 @@ function parseExpense(raw: unknown): Expense {
     splitType,
     splits: parseShares(raw.splits),
     ...(receiptImage ? { receiptImage } : {}),
+    ...(moreReceiptImages.length > 0 ? { moreReceiptImages } : {}),
     ...(receiptBreakdown ? { receiptBreakdown } : {}),
     ...(splitPercentages ? { splitPercentages } : {}),
     createdAt: isFiniteNumber(raw.createdAt) ? raw.createdAt : Date.now(),
