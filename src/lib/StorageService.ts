@@ -1,7 +1,7 @@
 import type { AppState, IStorageService } from './types';
 import { generateId } from './generateId';
 
-const STORAGE_KEY = 'settleit_state';
+export const STORAGE_KEY = 'settleit_state';
 
 export class StorageService implements IStorageService {
   load(): AppState | null {
@@ -22,18 +22,21 @@ export class StorageService implements IStorageService {
         };
         return { events: [event], activeEventId: event.id };
       }
+      if (!parsed || !Array.isArray(parsed.events)) return null;
       return parsed as AppState;
     } catch {
       return null;
     }
   }
 
-  save(state: AppState): void {
-    if (typeof window === 'undefined') return;
+  /** Returns false when the write failed (storage full or unavailable). */
+  save(state: AppState): boolean {
+    if (typeof window === 'undefined') return true;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
     } catch {
-      // Storage full or unavailable - silently fail
+      return false;
     }
   }
 

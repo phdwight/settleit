@@ -5,6 +5,7 @@ import { AppProvider } from '@/contexts/AppContext';
 import { Header } from '@/components/Header';
 import { InstallPrompt } from '@/components/InstallPrompt';
 import { OfflineBanner } from '@/components/OfflineBanner';
+import { SaveErrorBanner } from '@/components/SaveErrorBanner';
 import { ServiceWorkerRegistration } from '@/components/ServiceWorkerRegistration';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <ServiceWorkerRegistration />
             <InstallPrompt />
             <OfflineBanner />
+            <SaveErrorBanner />
             <Header />
             <main id="main-content" className="app-main" tabIndex={-1}>
               {children}

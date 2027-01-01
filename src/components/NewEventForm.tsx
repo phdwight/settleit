@@ -42,17 +42,24 @@ export function NewEventForm({ onSubmitted }: NewEventFormProps) {
   return (
     <div className="space-y-4">
       <div className="form-group">
-        <label htmlFor="new-event-name" className="label">Event name</label>
+        <label htmlFor="new-event-name" className="label">{messages.events.nameLabel}</label>
         <input
           id="new-event-name"
           type="text"
           value={name}
           onChange={e => setName(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && handleCreate()}
-          placeholder="e.g. Summer Holiday"
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              // Without this the same keystroke would activate whatever
+              // control receives focus once the sheet closes.
+              e.preventDefault();
+              handleCreate();
+            }
+          }}
+          placeholder={messages.events.namePlaceholder}
           className="input"
           maxLength={80}
-          autoFocus
+          data-autofocus
         />
       </div>
       <CurrencySelect
@@ -74,7 +81,7 @@ export function NewEventForm({ onSubmitted }: NewEventFormProps) {
           {currencyError}
         </p>
       )}
-      <button type="button" onClick={handleCreate} className="btn btn-primary w-full">Create event</button>
+      <button type="button" onClick={handleCreate} className="btn btn-primary w-full">{messages.events.createButton}</button>
     </div>
   );
 }

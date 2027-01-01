@@ -12,6 +12,7 @@ import { MoreMenu } from '@/components/MoreMenu';
 import { NewEventForm } from '@/components/NewEventForm';
 import { BottomNav, type NavTab } from '@/components/BottomNav';
 import { Sheet } from '@/components/Sheet';
+import { messages } from '@/lib/messages';
 import type { Expense } from '@/lib/types';
 
 export default function Home() {
@@ -19,6 +20,18 @@ export default function Home() {
   const [tab, setTab] = useState<NavTab>('summary');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+
+  // Close any open sheet when the active event changes underneath it (for
+  // example when another tab deletes the event), so a stale form never lingers.
+  const activeEventId = activeEvent?.id ?? null;
+  const [trackedEventId, setTrackedEventId] = useState(activeEventId);
+  if (trackedEventId !== activeEventId) {
+    setTrackedEventId(activeEventId);
+    setSheetOpen(false);
+    setEditingExpense(null);
+    // Back on the event list: the next event opened starts on Summary.
+    if (activeEventId === null) setTab('summary');
+  }
 
   // No active event: show the events list. The FAB creates a new event.
   if (!activeEvent) {
@@ -28,10 +41,11 @@ export default function Home() {
         <BottomNav
           active="summary"
           onSelect={() => {}}
+          hideTabs
           onAdd={() => setSheetOpen(true)}
-          addLabel="New event"
+          addLabel={messages.events.newEvent}
         />
-        <Sheet open={sheetOpen} title="New event" onClose={() => setSheetOpen(false)}>
+        <Sheet open={sheetOpen} title={messages.events.newEvent} onClose={() => setSheetOpen(false)}>
           <NewEventForm onSubmitted={() => { setSheetOpen(false); setTab('people'); }} />
         </Sheet>
       </>
@@ -64,7 +78,7 @@ export default function Home() {
     <>
       <div className="w-full mx-auto px-4 py-6 max-w-2xl page">
         <div className="page-heading">
-          <h1 className="page-title">{activeEvent.name}</h1>
+          <h2 className="page-title">{activeEvent.name}</h2>
         </div>
 
         {tab === 'summary' && (
@@ -89,12 +103,12 @@ export default function Home() {
         active={tab}
         onSelect={setTab}
         onAdd={openAdd}
-        addLabel="Add expense"
+        addLabel={messages.expenses.addTitle}
       />
 
       <Sheet
         open={sheetOpen}
-        title={editingExpense ? 'Edit expense' : 'Add expense'}
+        title={editingExpense ? messages.expenses.editTitle : messages.expenses.addTitle}
         onClose={closeSheet}
       >
         <ExpenseForm key={editingExpense?.id ?? 'new'} expense={editingExpense ?? undefined} onSubmitted={handleExpenseSubmitted} />

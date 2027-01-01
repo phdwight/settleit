@@ -36,6 +36,8 @@ function getIosSafariSnapshot(): boolean {
 }
 
 const dismissedListeners = new Set<() => void>();
+// Set when the dismissal could not be stored, so it still holds for this visit.
+let dismissedInMemory = false;
 
 function subscribeDismissed(listener: () => void): () => void {
   dismissedListeners.add(listener);
@@ -46,6 +48,7 @@ function subscribeDismissed(listener: () => void): () => void {
 
 function getDismissedSnapshot(): boolean {
   if (typeof window === 'undefined') return true;
+  if (dismissedInMemory) return true;
   try {
     return localStorage.getItem(INSTALL_DISMISSED_KEY) === 'true';
   } catch {
@@ -58,7 +61,7 @@ function markDismissed(): void {
     try {
       localStorage.setItem(INSTALL_DISMISSED_KEY, 'true');
     } catch {
-      // Storage unavailable - ignore
+      dismissedInMemory = true;
     }
   }
   dismissedListeners.forEach(l => l());

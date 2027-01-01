@@ -13,14 +13,14 @@ import type {
   Payment,
   ReceiptBreakdown,
 } from '@/lib/types';
-import { StorageService } from '@/lib/StorageService';
+import { StorageService, STORAGE_KEY } from '@/lib/StorageService';
 import { SplitCalculator } from '@/lib/SplitCalculator';
 import { DebtSimplifier } from '@/lib/DebtSimplifier';
 import { EventExportService } from '@/lib/EventExportService';
 import { normalizeCurrency } from '@/lib/currency';
 import { generateId } from '@/lib/generateId';
 import { isParticipantRemovalBlocked } from '@/lib/participantGuards';
-import { distributeByWeights } from '@/lib/money';
+import { distributeByWeights, roundCents } from '@/lib/money';
 
 interface ExpenseInputParams {
   description: string;
@@ -60,10 +60,13 @@ interface AppContextValue {
   currencySummaries: CurrencySummaryGroup[];
   debts: Debt[];
   reset: () => void;
+  /** True when the latest change could not be written to localStorage. */
+  saveFailed: boolean;
 }
 
 type Action =
   | { type: 'SET_STATE'; payload: AppState }
+  | { type: 'SYNC_EVENTS'; payload: Event[] }
   | { type: 'CREATE_EVENT'; payload: Event }
   | { type: 'SELECT_EVENT'; payload: string }
   | { type: 'DELETE_EVENT'; payload: string }
@@ -92,6 +95,17 @@ function updateActiveEvent(state: AppState, updater: (event: Event) => Event): A
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'SET_STATE': return action.payload;
+    case 'SYNC_EVENTS': {
+      // Another tab saved. Adopt its events but keep this tab's own view;
+      // ignoring identical data stops two tabs from echoing saves forever.
+      if (JSON.stringify(action.payload) === JSON.stringify(state.events)) return state;
+      return {
+        events: action.payload,
+        activeEventId: action.payload.some(e => e.id === state.activeEventId)
+          ? state.activeEventId
+          : null,
+      };
+    }
     case 'CREATE_EVENT': return { ...state, events: [...state.events, action.payload], activeEventId: action.payload.id };
     case 'SELECT_EVENT': return { ...state, activeEventId: action.payload };
     case 'DELETE_EVENT': {
@@ -213,9 +227,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setInitialized(true);
   }, []);
 
+  const [saveFailed, setSaveFailed] = React.useState(false);
+
   useEffect(() => {
-    if (initialized) storage.save(state);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (initialized) setSaveFailed(!storage.save(state));
   }, [state, initialized]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      // `key` is null when another tab cleared all of localStorage.
+      if (event.key !== null && event.key !== STORAGE_KEY) return;
+      const saved = storage.load();
+      if (saved) {
+        dispatch({ type: 'SYNC_EVENTS', payload: saved.events });
+      } else if (event.key === null || event.newValue === null) {
+        dispatch({ type: 'SYNC_EVENTS', payload: [] });
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const activeEvent = useMemo(() => state.events.find(e => e.id === state.activeEventId) ?? null, [state]);
 
@@ -322,7 +354,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: generateId(),
       from,
       to,
-      amount,
+      amount: roundCents(amount),
       ...(normalizedCurrency ? { currency: normalizedCurrency } : {}),
       note,
       createdAt: Date.now(),
@@ -386,6 +418,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       currencySummaries,
       debts,
       reset,
+      saveFailed,
     }}>
       {children}
     </AppContext.Provider>

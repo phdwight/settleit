@@ -57,6 +57,24 @@ describe('ScannerSettingsForm', () => {
     expect(keyInput).toHaveValue('');
   });
 
+  it('reports an error instead of success when the key cannot be written', async () => {
+    const user = userEvent.setup();
+    const onSaved = jest.fn();
+    render(<ScannerSettingsForm onSaved={onSaved} />);
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+
+    await user.type(screen.getByLabelText('API key'), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Save scanner settings' }));
+    setItem.mockRestore();
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be saved/);
+    expect(screen.queryByText('Scanner settings saved locally.')).not.toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(loadScannerConfig()).toBeNull();
+  });
+
   it('restores gemini-3.8-flash on provider round-trip, preserves custom model, and defaults blank model on save', async () => {
     const user = userEvent.setup();
     render(<ScannerSettingsForm />);

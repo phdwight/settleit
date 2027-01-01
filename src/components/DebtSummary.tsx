@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PersonItemBreakdown } from '@/components/PersonItemBreakdown';
 import { Sheet } from '@/components/Sheet';
 import { formatAmount, getCurrencyInfo, normalizeCurrency } from '@/lib/currency';
+import { roundCents } from '@/lib/money';
 import { messages } from '@/lib/messages';
 import type { CurrencySummaryGroup } from '@/lib/types';
 
@@ -36,15 +37,16 @@ export function DebtSummary() {
   } | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payNote, setPayNote] = useState('');
+  const [payError, setPayError] = useState('');
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null);
 
-  const getName = (id: string) => participants.find(p => p.id === id)?.name ?? 'Unknown';
+  const getName = (id: string) => participants.find(p => p.id === id)?.name ?? messages.app.unknownParticipant;
 
   const resetButton = (participants.length > 0 || expenses.length > 0 || payments.length > 0) ? (
     <button
       onClick={() => setConfirmingReset(true)}
       className="btn btn-sm btn-ghost flex-shrink-0"
-      aria-label="Reset all data"
+      aria-label={messages.summary.resetAria}
     >
       {messages.summary.resetButton}
     </button>
@@ -59,18 +61,23 @@ export function DebtSummary() {
     setSettling({ from, to, amount, ...(currency ? { currency } : {}) });
     setPayAmount(amount.toFixed(2));
     setPayNote('');
+    setPayError('');
   };
 
   const closeSettle = () => {
     setSettling(null);
     setPayAmount('');
     setPayNote('');
+    setPayError('');
   };
 
   const handleRecordPayment = () => {
     if (!settling) return;
-    const amount = Number(payAmount);
-    if (!Number.isFinite(amount) || amount <= 0) return;
+    const amount = roundCents(Number(payAmount));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setPayError(messages.settlements.invalidAmount);
+      return;
+    }
     addPayment(
       settling.from,
       settling.to,
@@ -108,25 +115,25 @@ export function DebtSummary() {
           ? messages.currency.noExpensesInCurrency(
               groupCurrency ?? messages.currency.unspecifiedName
             )
-          : 'No expenses to settle.'
-        : 'All settled up! 🎉';
+          : messages.summary.noExpenses
+        : messages.summary.allSettled;
 
     return (
       <>
         {groupExpenses.length > 0 && (
           <div className="totals-bar mb-4">
             <div className="total-item">
-              <span className="total-label">Total Spent</span>
+              <span className="total-label">{messages.summary.totalSpent}</span>
               <span className="total-value font-mono">
                 {formatAmount(totalSpent, groupCurrency)}
               </span>
             </div>
             <div className="total-item">
-              <span className="total-label">Expenses</span>
+              <span className="total-label">{messages.summary.expensesLabel}</span>
               <span className="total-value">{groupExpenses.length}</span>
             </div>
             <div className="total-item">
-              <span className="total-label">People</span>
+              <span className="total-label">{messages.summary.peopleLabel}</span>
               <span className="total-value">{participants.length}</span>
             </div>
           </div>
@@ -144,7 +151,7 @@ export function DebtSummary() {
                 <div className="debt-parties">
                   <span className="debt-name from">{getName(debt.from)}</span>
                   <div className="flex items-center gap-1 text-[var(--muted)]">
-                    <span className="text-xs">owes</span>
+                    <span className="text-xs">{messages.summary.owes}</span>
                     <ArrowRightIcon className="w-4 h-4" />
                   </div>
                   <span className="debt-name to">{getName(debt.to)}</span>
@@ -186,6 +193,9 @@ export function DebtSummary() {
                       <ArrowRightIcon className="w-4 h-4 text-[var(--muted)]" />
                       <span className="debt-name to">{getName(p.to)}</span>
                       <span className="debt-amount font-mono">{formattedPayment}</span>
+                      {p.note && (
+                        <span className="w-full text-xs text-[var(--muted)] [overflow-wrap:anywhere]">{p.note}</span>
+                      )}
                     </div>
                     <div className="debt-actions">
                       <button
@@ -224,7 +234,7 @@ export function DebtSummary() {
               className="section-title min-w-0"
               style={{ marginBottom: 0 }}
             >
-              <span>Settlement Summary</span>
+              <span>{messages.summary.heading}</span>
               {singleGroup?.currency && (
                 <span className="currency-badge ml-2">{singleGroup.currency}</span>
               )}
@@ -241,7 +251,7 @@ export function DebtSummary() {
               className="section-title summary-multi-title min-w-0"
               style={{ marginBottom: 0 }}
             >
-              <span>Settlement Summary</span>
+              <span>{messages.summary.heading}</span>
               <span className="badge">
                 {messages.currency.currencyCount(currencySummaries.length)}
               </span>
@@ -334,10 +344,17 @@ export function DebtSummary() {
                 min="0"
                 step="0.01"
                 value={payAmount}
-                onChange={e => setPayAmount(e.target.value)}
+                onChange={e => {
+                  setPayAmount(e.target.value);
+                  setPayError('');
+                }}
                 className="input"
-                autoFocus
+                aria-invalid={payError ? 'true' : undefined}
+                data-autofocus
               />
+              {payError && (
+                <p role="alert" className="text-xs text-[var(--danger-text)]">{payError}</p>
+              )}
             </div>
             <div className="form-group">
               <label htmlFor="settle-note" className="label">{messages.settlements.noteLabel}</label>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
 import { TrashIcon, PencilIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -15,6 +15,11 @@ interface ExpenseListProps {
 export function ExpenseList({ onEdit }: ExpenseListProps) {
   const { expenses, participants, removeExpense } = useApp();
   const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
+  const receiptOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const closeReceipt = () => {
+    setViewingReceipt(null);
+    receiptOpenerRef.current?.focus();
+  };
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
 
   const getName = (id: string) =>
@@ -37,8 +42,8 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
   if (expenses.length === 0) {
     return (
       <section className="card" aria-labelledby="expenses-heading">
-        <h2 id="expenses-heading" className="section-title">Expenses</h2>
-        <p className="empty-state">No expenses yet.</p>
+        <h2 id="expenses-heading" className="section-title">{messages.expenses.heading}</h2>
+        <p className="empty-state">{messages.expenses.emptyState}</p>
       </section>
     );
   }
@@ -46,7 +51,7 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
   return (
     <section className="card" aria-labelledby="expenses-heading">
       <h2 id="expenses-heading" className="section-title">
-        Expenses
+        {messages.expenses.heading}
         <span className="badge ml-2">{expenses.length}</span>
       </h2>
       <ul className="space-y-3" role="list">
@@ -58,7 +63,7 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate">{expense.description}</p>
                   <p className="text-xs text-[var(--muted)]">
-                    Paid by <strong>{getPaidByLabel(expense.paidBy, currency)}</strong> · {messages.expenses.splitTypeLabel(expense.splitType)}
+                    {messages.expenses.paidBy} <strong>{getPaidByLabel(expense.paidBy, currency)}</strong> · {messages.expenses.splitTypeLabel(expense.splitType)}
                     {currency && (
                       <>
                         {' · '}
@@ -70,11 +75,11 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   <span className="amount-display">{formatAmount(expense.amount, currency)}</span>
                   <button onClick={() => onEdit?.(expense)} className="icon-btn text-[var(--text-secondary)] hover:text-[var(--text)]"
-                    aria-label={`Edit expense: ${expense.description}`}>
+                    aria-label={messages.expenses.editAria(expense.description)}>
                     <PencilIcon className="w-3.5 h-3.5" />
                   </button>
                   <button onClick={() => setPendingRemoval(expense.id)} className="icon-btn icon-btn-danger"
-                    aria-label={`Remove expense: ${expense.description}`}>
+                    aria-label={messages.expenses.removeAria(expense.description)}>
                     <TrashIcon className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -154,10 +159,10 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                 );
               })()}
               {expense.receiptImage && (
-                <button type="button" className="mt-2 receipt-thumb" onClick={() => setViewingReceipt(expense.receiptImage!)}>
+                <button type="button" className="mt-2 receipt-thumb" onClick={e => { receiptOpenerRef.current = e.currentTarget; setViewingReceipt(expense.receiptImage!); }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={expense.receiptImage} alt="Receipt" className="receipt-thumb-img" />
-                  <span className="text-xs text-[var(--muted)]">View receipt</span>
+                  <img src={expense.receiptImage} alt={messages.expenses.receiptAlt} className="receipt-thumb-img" />
+                  <span className="text-xs text-[var(--muted)]">{messages.expenses.viewReceipt}</span>
                 </button>
               )}
             </li>
@@ -165,10 +170,21 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
         })}
       </ul>
       {viewingReceipt && (
-        <div className="receipt-overlay" onClick={() => setViewingReceipt(null)}>
+        <button
+          type="button"
+          className="receipt-overlay"
+          onClick={closeReceipt}
+          onKeyDown={e => {
+            if (e.key === 'Escape') closeReceipt();
+            // The viewer is the only focusable element while it is open.
+            if (e.key === 'Tab') e.preventDefault();
+          }}
+          aria-label={messages.expenses.closeReceiptAria}
+          autoFocus
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={viewingReceipt} alt="Receipt full view" className="receipt-overlay-img" />
-        </div>
+          <img src={viewingReceipt} alt={messages.expenses.receiptFullAlt} className="receipt-overlay-img" />
+        </button>
       )}
       <ConfirmDialog
         open={pendingExpense !== null}

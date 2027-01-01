@@ -372,12 +372,37 @@ describe('AppContext reducer', () => {
     });
   });
 
+  describe('SYNC_EVENTS', () => {
+    const state: AppState = {
+      events: [makeEvent(), makeEvent({ id: 'evt-2', name: 'Other' })],
+      activeEventId: 'evt-2',
+    };
+
+    it('returns the same state object when the other tab saved identical events', () => {
+      const copy = JSON.parse(JSON.stringify(state.events));
+      expect(reducer(state, { type: 'SYNC_EVENTS', payload: copy })).toBe(state);
+    });
+
+    it('adopts changed events and keeps this tab on its own event', () => {
+      const changed = [makeEvent({ name: 'Renamed' }), makeEvent({ id: 'evt-2', name: 'Other' })];
+      const next = reducer(state, { type: 'SYNC_EVENTS', payload: changed });
+      expect(next.events).toBe(changed);
+      expect(next.activeEventId).toBe('evt-2');
+    });
+
+    it('returns to the event list when the other tab deleted the open event', () => {
+      const next = reducer(state, { type: 'SYNC_EVENTS', payload: [makeEvent()] });
+      expect(next.activeEventId).toBeNull();
+    });
+  });
+
   describe('RESET', () => {
     it('clears participants and expenses of active event', () => {
       const state: AppState = {
         events: [makeEvent({
           participants: [{ id: 'u1', name: 'Alice' }],
           expenses: [makeExpense()],
+          payments: [{ id: 'pay-1', from: 'u2', to: 'u1', amount: 15, createdAt: 3000 }],
         })],
         activeEventId: 'evt-1',
       };

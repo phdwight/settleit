@@ -1,17 +1,18 @@
 'use client';
 
 import { WalletIcon, ReceiptIcon, UsersIcon, MenuIcon, PlusIcon } from '@/components/icons';
+import { messages } from '@/lib/messages';
 
 export type NavTab = 'summary' | 'expenses' | 'people' | 'more';
 
 const LEFT_ITEMS: { tab: NavTab; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
-  { tab: 'summary', label: 'Summary', Icon: WalletIcon },
-  { tab: 'expenses', label: 'Expenses', Icon: ReceiptIcon },
+  { tab: 'summary', label: messages.nav.summary, Icon: WalletIcon },
+  { tab: 'expenses', label: messages.nav.expenses, Icon: ReceiptIcon },
 ];
 
 const RIGHT_ITEMS: { tab: NavTab; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
-  { tab: 'people', label: 'People', Icon: UsersIcon },
-  { tab: 'more', label: 'More', Icon: MenuIcon },
+  { tab: 'people', label: messages.nav.people, Icon: UsersIcon },
+  { tab: 'more', label: messages.nav.more, Icon: MenuIcon },
 ];
 
 interface BottomNavProps {
@@ -19,9 +20,11 @@ interface BottomNavProps {
   onSelect: (tab: NavTab) => void;
   onAdd: () => void;
   addLabel: string;
+  /** Hide the tabs when there is no active event to navigate within. */
+  hideTabs?: boolean;
 }
 
-export function BottomNav({ active, onSelect, onAdd, addLabel }: BottomNavProps) {
+export function BottomNav({ active, onSelect, onAdd, addLabel, hideTabs = false }: BottomNavProps) {
   const renderItem = ({ tab, label, Icon }: { tab: NavTab; label: string; Icon: React.ComponentType<{ className?: string }> }) => (
     <button
       key={tab}
@@ -36,11 +39,11 @@ export function BottomNav({ active, onSelect, onAdd, addLabel }: BottomNavProps)
   );
 
   return (
-    <nav className="bottom-nav" aria-label="Primary">
+    <nav className="bottom-nav" aria-label={messages.nav.ariaLabel}>
       <div className="bottom-nav-inner">
-        {LEFT_ITEMS.map(renderItem)}
+        {!hideTabs && LEFT_ITEMS.map(renderItem)}
         <div className="nav-spacer" aria-hidden="true" />
-        {RIGHT_ITEMS.map(renderItem)}
+        {!hideTabs && RIGHT_ITEMS.map(renderItem)}
         <button type="button" className="fab" onClick={onAdd} aria-label={addLabel} title={addLabel}>
           <PlusIcon />
         </button>

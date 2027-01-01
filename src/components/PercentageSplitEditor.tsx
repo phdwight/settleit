@@ -93,7 +93,7 @@ export function PercentageSplitEditor({
               validation.isValid
                 ? 'text-[var(--success-text)]'
                 : validation.remainingPercent < 0 || validation.hasNegative
-                  ? 'text-[var(--danger)]'
+                  ? 'text-[var(--danger-text)]'
                   : 'text-[var(--muted)]'
             }`}
           >
@@ -166,7 +166,7 @@ export function PercentageSplitEditor({
       )}
 
       {error && (
-        <p role="alert" className="text-xs text-[var(--danger)] mt-1">
+        <p role="alert" className="text-xs text-[var(--danger-text)] mt-1">
           {error}
         </p>
       )}

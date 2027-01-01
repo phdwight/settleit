@@ -103,6 +103,140 @@ describe('ExpenseForm', () => {
     expect(screen.getByRole('button', { name: 'Percent' })).toBeInTheDocument();
   });
 
+  it('rejects negative manual amounts even when they add up, and trims the description', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), '  Taxi  ');
+    await user.type(screen.getByLabelText('Total Amount'), '100');
+    const paidBy = screen.getByRole('group', { name: 'Paid By' });
+    await user.click(within(paidBy).getByRole('button', { name: 'Alice' }));
+    await user.click(screen.getByRole('button', { name: 'Amount' }));
+    await user.type(screen.getByLabelText('Amount for Alice'), '-10');
+    await user.type(screen.getByLabelText('Amount for Bob'), '110');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(screen.getByText('Manual amounts cannot be negative.')).toBeInTheDocument();
+    expect(onSubmitted).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText('Amount for Alice'));
+    await user.clear(screen.getByLabelText('Amount for Bob'));
+    await user.type(screen.getByLabelText('Amount for Bob'), '100');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    expect(getStoredExpenses()[0].description).toBe('Taxi');
+  });
+
+  it('saves the inline scanner key on Enter instead of submitting the expense form', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.click(screen.getByRole('button', { name: 'Set up scanner' }));
+    await user.type(screen.getByLabelText('API key'), 'test-key{Enter}');
+
+    expect(JSON.parse(localStorage.getItem(SCANNER_STORAGE_KEY)!)).toMatchObject({ apiKey: 'test-key' });
+    expect(screen.queryByText('Please enter a description.')).not.toBeInTheDocument();
+    expect(onSubmitted).not.toHaveBeenCalled();
+  });
+
+  it('excludes the tapped person from Split Among when everyone starts selected', async () => {
+    const user = userEvent.setup();
+    renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), 'Cab');
+    await user.type(screen.getByLabelText('Total Amount'), '30');
+    await user.click(
+      within(screen.getByRole('group', { name: 'Paid By' })).getByRole('button', { name: 'Alice' })
+    );
+    const splitAmong = screen.getByRole('group', { name: 'Split Among' });
+    await user.click(within(splitAmong).getByRole('button', { name: 'Carol' }));
+    expect(within(splitAmong).getByRole('button', { name: 'Alice' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(splitAmong).getByRole('button', { name: 'Bob' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(splitAmong).getByRole('button', { name: 'Carol' })).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(getStoredExpenses()[0].splits).toEqual([
+      { userId: 'u1', amount: 15 },
+      { userId: 'u2', amount: 15 },
+    ]);
+  });
+
+  it('scrolls the top-level error into view on every rejected submit', async () => {
+    const scrollIntoView = jest.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const user = userEvent.setup();
+      renderWithApp();
+      await user.type(screen.getByLabelText('Description'), 'Cab');
+      await user.type(screen.getByLabelText('Total Amount'), '30');
+
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Please select at least one payer.');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('assigns an added discount only to people who already have items, so the expense can be saved', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), 'Pizza');
+    await user.type(screen.getByLabelText('Total Amount'), '25');
+    await user.click(
+      within(screen.getByRole('group', { name: 'Paid By' })).getByRole('button', { name: 'Alice' })
+    );
+    await user.click(screen.getByRole('button', { name: 'By item' }));
+    await user.click(screen.getByRole('button', { name: 'Add item' }));
+    await user.type(screen.getByLabelText('Item 1 name'), 'Pizza');
+    await user.type(screen.getByLabelText('Item 1 price'), '30');
+    const firstItem = screen.getByLabelText('Item 1 name').closest('li')!;
+    await user.click(within(firstItem).getByRole('button', { name: 'Alice' }));
+    await user.click(within(firstItem).getByRole('button', { name: 'Bob' }));
+
+    await user.click(screen.getByRole('button', { name: /Add .*5\.00 discount/ }));
+    const discount = screen.getByLabelText('Item 2 name').closest('li')!;
+    expect(within(discount).getByRole('button', { name: 'Alice' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(discount).getByRole('button', { name: 'Bob' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(discount).getByRole('button', { name: 'Carol' })).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    expect(getStoredExpenses()[0].splits).toEqual([
+      { userId: 'u1', amount: 12.5 },
+      { userId: 'u2', amount: 12.5 },
+    ]);
+  });
+
+  it('opens a legacy single-payer expense for editing without crashing', () => {
+    const legacy = {
+      id: 'old-1',
+      description: 'Old dinner',
+      amount: 60,
+      paidBy: 'u2',
+      splitType: 'equal',
+      splits: [
+        { userId: 'u1', amount: 30 },
+        { userId: 'u2', amount: 30 },
+      ],
+      createdAt: 1,
+    } as unknown as AppState['events'][number]['expenses'][number];
+    localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+    render(
+      <AppProvider>
+        <ExpenseForm expense={legacy} />
+      </AppProvider>
+    );
+    const paidBy = screen.getByRole('group', { name: 'Paid By' });
+    expect(within(paidBy).getByRole('button', { name: 'Bob' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(paidBy).getByRole('button', { name: 'Alice' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('validates and submits a percentage split summing exactly to total', async () => {
     const user = userEvent.setup();
     const { onSubmitted } = renderWithApp();

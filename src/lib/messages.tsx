@@ -25,8 +25,44 @@ export const messages = {
     defaultCancel: 'Cancel',
   },
 
+  app: {
+    tagline: 'Split bills, not friendships.',
+    closeAria: 'Close',
+    unknownParticipant: 'Unknown',
+  },
+
+  nav: {
+    ariaLabel: 'Primary',
+    summary: 'Summary',
+    expenses: 'Expenses',
+    people: 'People',
+    more: 'More',
+  },
+
+  theme: {
+    groupAria: 'Select theme',
+    light: 'Light',
+    dark: 'Dark',
+    highContrast: 'High Contrast',
+    optionAria: (label: string) => `${label} theme`,
+  },
+
+  storage: {
+    saveFailed:
+      'Your latest changes could not be saved: this browser’s storage is full or unavailable. Export your events, then delete old events or receipt images to free up space.',
+  },
+
   events: {
     heading: 'Your Events',
+    newEvent: 'New event',
+    switchEvent: 'Switch event',
+    exportEvent: 'Export this event',
+    nameLabel: 'Event name',
+    namePlaceholder: 'e.g. Summer Holiday',
+    createButton: 'Create event',
+    cardMeta: (people: number, expenses: number) =>
+      `${people} ${plural(people, 'person', 'people')} · ${expenses} ${plural(expenses, 'expense')}`,
+    deleteAria: (eventName: string) => `Delete event: ${eventName}`,
     importButton: 'Import event',
     importError: 'Failed to import: invalid file format.',
     emptyState: (
@@ -45,6 +81,15 @@ export const messages = {
   },
 
   participants: {
+    heading: 'Participants',
+    namePlaceholder: 'Add participant name',
+    nameAria: 'Participant name',
+    addAria: 'Add participant',
+    addButton: 'Add',
+    emptyState: 'No participants yet. Add someone to get started!',
+    removeAria: (name: string) => `Remove ${name}`,
+    removeDeletedPayments: (count: number) =>
+      `${count} recorded ${plural(count, 'payment')} involving them will be deleted.`,
     removeTitle: (name: string) => `Remove ${name}?`,
     removeConfirm: 'Remove',
     removeIntro: (name: string) => (
@@ -57,7 +102,7 @@ export const messages = {
     removeModifiedExpenses: (count: number) =>
       `${count} other ${plural(count, 'expense')} will be updated to drop their share.`,
     removeDebtsNote: 'Any debts involving this participant will be recalculated.',
-    removeNoImpact: 'They have no expenses recorded, so no other data will be affected.',
+    removeNoImpact: 'They have no expenses or payments recorded, so no other data will be affected.',
     removeBlockedTooltip:
       'This participant has paid for one or more expenses. Delete or reassign those expenses first.',
     removeBlockedHint:
@@ -73,6 +118,51 @@ export const messages = {
   },
 
   expenses: {
+    heading: 'Expenses',
+    emptyState: 'No expenses yet.',
+    addTitle: 'Add expense',
+    editTitle: 'Edit expense',
+    paidBy: 'Paid by',
+    editAria: (description: string) => `Edit expense: ${description}`,
+    removeAria: (description: string) => `Remove expense: ${description}`,
+    receiptAlt: 'Receipt',
+    viewReceipt: 'View receipt',
+    receiptFullAlt: 'Receipt full view',
+    closeReceiptAria: 'Close receipt',
+    needParticipants: 'Add at least one participant before adding expenses.',
+    descriptionLabel: 'Description',
+    descriptionPlaceholder: 'e.g. Dinner at Mario\'s',
+    amountLabel: 'Total Amount',
+    paidByLabel: 'Paid By',
+    equalizePayersPrompt: (amount: string, count: number) => (
+      <>
+        Split <strong className="font-mono">{amount}</strong> equally among {count}?
+      </>
+    ),
+    payerAmountAria: (name: string) => `Amount paid by ${name}`,
+    payerTotalLabel: 'Payer total:',
+    payerLacking: (amount: string) => `(lacking: ${amount})`,
+    splitTypeLabelText: 'Split Type',
+    splitAmongLabel: 'Split Among',
+    manualAmountsLabel: 'Manual Amounts',
+    manualRemaining: (amount: string) => `Remaining: ${amount}`,
+    manualAmountAria: (name: string) => `Amount for ${name}`,
+    manualAutoPrompt: (amount: string, count: number) => (
+      <>
+        Split remaining <strong className="font-mono">{amount}</strong> equally among {count}{' '}
+        {plural(count, 'other')}?
+      </>
+    ),
+    saveButton: 'Save changes',
+    addButton: 'Add Expense',
+    errors: {
+      missingDescription: 'Please enter a description.',
+      invalidAmount: 'Please enter a valid amount.',
+      missingPayer: 'Please select at least one payer.',
+      noParticipants: 'Add participants first.',
+      negativePayerAmount: 'Payer amounts cannot be negative.',
+      negativeManualAmount: 'Manual amounts cannot be negative.',
+    },
     removeTitle: (description: string) => `Delete "${description}"?`,
     removeConfirm: 'Delete expense',
     removeBody: (description: string, amount: string) => (
@@ -95,6 +185,7 @@ export const messages = {
     rescanButton: 'Re-scan',
     cancelScanButton: 'Cancel scan',
     removeReceiptAria: 'Remove receipt',
+    previewAlt: 'Receipt preview',
     applyButton: 'Apply',
     unknownParticipant: 'Unknown',
     splitAmongHint: (type: SplitType) =>
@@ -214,6 +305,8 @@ export const messages = {
     savedStatus: 'Scanner settings saved locally.',
     clearedStatus: 'API key removed from this device.',
     missingKeyError: 'Please enter an API key.',
+    saveFailedError:
+      'Scanner settings could not be saved: this browser’s storage is full or unavailable.',
     apiKeyRequiredNotice:
       'To use receipt upload and automatic scanning, enter your OpenAI or Google Gemini API key.',
     setupApiKeyButton: 'Enter API key',
@@ -237,6 +330,8 @@ export const messages = {
   },
 
   more: {
+    heading: 'More',
+    clearButton: 'Clear all data',
     clearTitle: 'Clear all data?',
     clearConfirm: 'Clear everything',
     clearBody: (
@@ -262,7 +357,15 @@ export const messages = {
   },
 
   summary: {
+    heading: 'Settlement Summary',
     resetButton: 'Reset',
+    resetAria: 'Reset all data',
+    noExpenses: 'No expenses to settle.',
+    allSettled: 'All settled up! 🎉',
+    totalSpent: 'Total Spent',
+    expensesLabel: 'Expenses',
+    peopleLabel: 'People',
+    owes: 'owes',
     resetTitle: 'Reset this event?',
     resetConfirm: 'Reset event',
     resetBody: (participantCount: number, expenseCount: number) => (
@@ -276,7 +379,7 @@ export const messages = {
             {expenseCount} {plural(expenseCount, 'expense')} and any attached receipts
             will be deleted.
           </li>
-          <li>All calculated balances will be cleared.</li>
+          <li>All recorded payments and calculated balances will be cleared.</li>
         </ul>
         <p>The event itself will remain. This action cannot be undone.</p>
       </>
@@ -298,6 +401,7 @@ export const messages = {
     noteLabel: 'Note (optional)',
     notePlaceholder: 'e.g. cash, GCash',
     save: 'Record payment',
+    invalidAmount: 'Enter an amount greater than zero.',
     deleteTitle: 'Delete this payment?',
     deleteConfirm: 'Delete payment',
     deleteBody: (from: string, to: string, amount: string) => (

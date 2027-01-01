@@ -23,12 +23,27 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  // Focus the confirm button on open and hand focus back to the opener on close.
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    confirmRef.current?.focus();
+    return () => previous?.focus?.();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    confirmRef.current?.focus();
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCancel();
+      if (e.key === 'Tab') {
+        // Keep keyboard focus on the dialog's two buttons.
+        e.preventDefault();
+        const next =
+          document.activeElement === confirmRef.current ? cancelRef.current : confirmRef.current;
+        next?.focus();
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
@@ -48,7 +63,7 @@ export function ConfirmDialog({
         <h2 id="confirm-dialog-title" className="confirm-dialog-title">{title}</h2>
         <div className="confirm-dialog-message">{message}</div>
         <div className="confirm-dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+          <button type="button" ref={cancelRef} className="btn btn-ghost" onClick={onCancel}>
             {cancelLabel}
           </button>
           <button

@@ -38,10 +38,13 @@ src/
     layout.tsx      Root layout (providers, theme, service worker)
     page.tsx        Single entry — routes to EventManager or active-event view
   components/       UI (all 'use client')
-    Accordion.tsx          Generic collapsible panel
     ConfirmDialog.tsx      Reusable accessible modal for destructive actions
     CurrencySelect.tsx     Reusable ISO currency picker with custom 3-letter code input
-    EventManager.tsx       List/create/delete events
+    EventManager.tsx       List/delete/import events
+    NewEventForm.tsx       Create an event (name + default currency)
+    BottomNav.tsx          Four-tab bottom navigation + floating add button
+    Sheet.tsx              Bottom sheet modal (focus trap, Escape, scroll lock)
+    SaveErrorBanner.tsx    Warning shown when a change could not be written to localStorage
     ParticipantManager.tsx Add/remove participants in active event
     ExpenseForm.tsx        Create/edit expenses (receipt scan, multi-payer, 4 split modes)
     ExpenseList.tsx        List/remove expenses, view receipts & item breakdowns
@@ -50,13 +53,13 @@ src/
     ScannerSettingsForm.tsx BYOK AI vision provider, API key & model settings (inline or sheet)
     DebtSummary.tsx        Renders simplified debts
     PersonItemBreakdown.tsx Collapsible per-person itemized expense breakdown
-    Header.tsx, ThemeToggle.tsx, InstallPrompt.tsx, OfflineBanner.tsx, MoreMenu.tsx, ...
+    Header.tsx, ThemeToggle.tsx, InstallPrompt.tsx, OfflineBanner.tsx, MoreMenu.tsx,
+    ServiceWorkerRegistration.tsx, icons.tsx
   contexts/
     AppContext.tsx         Single source of truth for app state (reducer + useReducer)
     ThemeContext.tsx       Light/dark/high-contrast theme + meta theme-color sync
   hooks/
     useOnlineStatus.ts     SSR-safe online/offline subscription via useSyncExternalStore
-    usePanelState.ts       Per-event accordion open/closed memory
     useScannerConfig.ts    SSR-safe BYOK scanner config subscription
   lib/
     types.ts               Domain types + interfaces (SplitStrategy, IStorageService, IReceiptScanner)
@@ -79,7 +82,7 @@ src/
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (settleit-v10: shell + bundle precache, SKIP_WAITING updates)
+  sw.js             Service worker (settleit-v11: shell + bundle precache, SKIP_WAITING updates)
   manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
   icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
@@ -99,12 +102,12 @@ AppState = { events: Event[]; activeEventId: string | null }
   on every change after initial hydration. Hydration is gated by an
   `initialized` flag so the first load doesn't clobber storage with
   `initialState`.
-- Derived values (`activeEvent`, `participants`, `expenses`, `debts`) are
+- Derived values (`activeEvent`, `participants`, `expenses`, `payments`, `currencySummaries`, `debts`) are
   computed in the provider and exposed via `useApp()`.
 
 ### Strategy pattern for splits
 
-[`SplitCalculator`](src/lib/SplitCalculator.ts) holds a `Map<string, SplitStrategy>` with four registered strategies: `'equal'`, `'manual'`, `'percentage'` ([`PercentageSplitStrategy`](src/lib/strategies/PercentageSplitStrategy.ts)), and `'itemized'` ([`ItemizedSplitStrategy`](src/lib/strategies/ItemizedSplitStrategy.ts)). Percentage and itemized modes use largest-remainder allocation via [`distributeByWeights`](src/lib/money.ts) so rounded splits always sum exactly to the expense total.
+[`SplitCalculator`](src/lib/SplitCalculator.ts) holds a `Map<string, SplitStrategy>` with four registered strategies: `'equal'`, `'manual'`, `'percentage'` ([`PercentageSplitStrategy`](src/lib/strategies/PercentageSplitStrategy.ts)), and `'itemized'` ([`ItemizedSplitStrategy`](src/lib/strategies/ItemizedSplitStrategy.ts)). Equal, percentage and itemized modes use largest-remainder allocation via [`distributeByWeights`](src/lib/money.ts) so rounded splits always sum exactly to the expense total.
 
 ### Receipt scanning (BYOK AI Vision)
 
@@ -130,23 +133,27 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 [`StorageService`](src/lib/StorageService.ts) implements `IStorageService` (DIP-friendly). Notable behaviors:
 
 - SSR-safe: every method checks `typeof window`.
-- Silent failure on quota exceeded.
+- `save()` returns `false` when the write fails (quota exceeded); `AppProvider` exposes that as `saveFailed` and [`SaveErrorBanner`](src/components/SaveErrorBanner.tsx) warns the user. `load()` returns `null` for JSON without an `events` array.
+- **Cross-tab sync**: `AppProvider` listens for `storage` events and dispatches `SYNC_EVENTS`, which adopts the other tab's events but keeps this tab's open event; identical data is ignored so two tabs never echo saves.
 - **Auto-migrates legacy data**: pre-events shape `{ participants, expenses }` is wrapped into a default "My Event" on load.
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v10`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v11`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
 - [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
 - [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 
 ### Confirmations for destructive actions
 
 [`ConfirmDialog`](src/components/ConfirmDialog.tsx) is the reusable modal.
-Used by [`EventManager`](src/components/EventManager.tsx) (delete event) and
+Used by [`EventManager`](src/components/EventManager.tsx) (delete event),
 [`ParticipantManager`](src/components/ParticipantManager.tsx) (remove
-participant). The participant dialog computes **impact** per pending
-removal: how many expenses will be deleted (sole payer) vs. modified (share
-removed). Accessibility: `role="dialog"`, `aria-modal`, autofocus, Escape
+participant), [`ExpenseList`](src/components/ExpenseList.tsx) (delete
+expense), [`DebtSummary`](src/components/DebtSummary.tsx) (reset event,
+delete payment) and [`MoreMenu`](src/components/MoreMenu.tsx) (clear all
+data). Removing a participant is blocked up front by `participantGuards`;
+otherwise the dialog shows how many expenses will be rewritten and how many
+recorded payments will be deleted. Accessibility: `role="dialog"`, `aria-modal`, focus moves to the confirm button, Tab stays on the two buttons, focus returns to the opener, Escape
 closes, click-outside closes.
 
 ### Internationalization-ready strings
@@ -169,10 +176,10 @@ These are choices that may not be obvious from the code alone.
 - **Receipt images stored as base64 data URLs** inside the expense object. This keeps export self-contained but inflates storage; downscaling on capture is intentional.
 
 ### Domain model
-- **`paidBy` is an array** of `{ userId, amount }` to support multi-payer expenses. Legacy single-payer (`paidBy: string`) is still tolerated in the reducer's `REMOVE_PARTICIPANT` branch and in `DebtSimplifier` — preserve that compatibility when refactoring.
-- **`splits` are precomputed** at expense creation time. If you mutate participants later, the reducer rewrites affected expenses; debts are recomputed live in the provider via `simplifier.simplify(expenses, participants)`.
+- **`paidBy` is an array** of `{ userId, amount }` to support multi-payer expenses. Legacy single-payer (`paidBy: string`) is still tolerated in `participantGuards` (which the reducer's `REMOVE_PARTICIPANT` branch calls), `DebtSimplifier`, `personBreakdown`, `ExpenseList` and `ExpenseForm`, and converted to the array form on import — preserve that compatibility when refactoring.
+- **`splits` are precomputed** at expense creation time. If you mutate participants later, the reducer rewrites affected expenses; debts are recomputed live in the provider via `simplifier.simplifyByCurrency(expenses, participants, payments, defaultCurrency)`, one independent group per currency.
 - **Settlements are separate from expenses.** Each `Event` has a
-  `payments: Payment[]` (`{ from, to, amount }`); `DebtSimplifier.simplify`
+  `payments: Payment[]` (`{ id, from, to, amount, currency?, note?, createdAt }`); `DebtSimplifier.simplify`
   takes a third `payments` argument and nets them in (payer's balance up,
   payee's down) so recording a payback reduces the outstanding debt without
   inflating **Total Spent**. Record one via the **Settle up** action on a debt
@@ -181,9 +188,7 @@ These are choices that may not be obvious from the code alone.
 - **Money is treated as cents internally for rounding** via the [`roundCents`](src/lib/money.ts) helper, [`distributeByWeights`](src/lib/money.ts), and the `MONEY_EPSILON` constant (0.005). Anything monetary should use these — do not inline `Math.round(x * 100) / 100`.
 
 ### UX
-- **Single-page navigation.** [`page.tsx`](src/app/page.tsx) conditionally renders `EventManager` (event list) or the active-event accordion view. No router routes.
-- **Per-event accordion memory.** [`usePanelState`](src/hooks/usePanelState.ts) persists which panels are open per event in a separate `settleit-panels` localStorage key.
-- **Default open panel is Participants** — the first thing users need to do in a new event.
+- **Single-page navigation.** [`page.tsx`](src/app/page.tsx) renders `EventManager` (event list) or the active event's four-tab `BottomNav` view (Summary by default; creating an event jumps to People), with a bottom `Sheet` for forms. No router routes.
 - **All client components.** Top of nearly every file: `'use client'`. This is a fully interactive SPA shell.
 
 ### Destructive actions
@@ -201,8 +206,8 @@ These are choices that may not be obvious from the code alone.
 ### Build / scripts
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
-- `npm run build` / `npm start` — production (static export to `./out`)
-- `npm test` — Jest (currently 28 suites / 275 tests). Add `--coverage`
+- `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
+- `npm test` — Jest (currently 31 suites / 307 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 
@@ -268,7 +273,7 @@ the codebase — deviating from it is a regression.
 
 ### Avoiding over-engineering
 
-The repo-level [implementationDiscipline](.) guidance applies here:
+These rules apply:
 
 - Do the simplest thing that works well. Don't add features, refactor,
   or introduce abstractions beyond what the task needs, and don't design
@@ -296,7 +301,7 @@ The repo-level [implementationDiscipline](.) guidance applies here:
   capture. Don't add error handling for impossible states between them.
 - The **graceful-degradation code already at those boundaries is
   deliberate.** `StorageService`'s `typeof window` SSR guards, its
-  silent quota-exceeded failure, and its legacy-data migration, plus the
+  reported (non-throwing) quota-exceeded failure, and its legacy-data migration, plus the
   legacy single-payer (`paidBy: string`) tolerance in the reducer's
   `REMOVE_PARTICIPANT` branch and in `DebtSimplifier`, all guard real
   boundary cases. Don't strip them citing "no error handling for

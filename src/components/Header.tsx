@@ -1,6 +1,7 @@
 'use client';
 
 import { ThemeToggle } from './ThemeToggle';
+import { messages } from '@/lib/messages';
 
 export function Header() {
   return (
@@ -12,7 +13,7 @@ export function Header() {
           </div>
           <div className="min-w-0">
             <h1 className="app-title truncate">Settle<span className="text-[var(--accent)]">.</span>It</h1>
-            <p className="app-subtitle truncate hidden sm:block">Split bills, not friendships.</p>
+            <p className="app-subtitle truncate hidden sm:block">{messages.app.tagline}</p>
           </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">

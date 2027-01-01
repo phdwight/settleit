@@ -136,13 +136,19 @@ export function ItemizedSplitEditor({
   };
 
   const handleAddDiffAsItem = (label: string) => {
+    // A discount given to someone with no items would make their share
+    // negative, so it goes to the people who already have items.
+    const assignees =
+      validation.difference < 0 && validation.includedParticipantIds.length > 0
+        ? validation.includedParticipantIds
+        : participantIds;
     onItemsChange([
       ...items,
       {
         id: generateId(),
         name: label,
         amount: validation.difference,
-        assignedTo: [...participantIds],
+        assignedTo: [...assignees],
       },
     ]);
   };
@@ -241,7 +247,7 @@ export function ItemizedSplitEditor({
                   </div>
 
                   {isUnassigned && (
-                    <p className="text-xs text-[var(--danger)] mt-1.5">
+                    <p className="text-xs text-[var(--danger-text)] mt-1.5">
                       ! {messages.receipt.unassignedItemWarning}
                     </p>
                   )}
@@ -274,7 +280,7 @@ export function ItemizedSplitEditor({
             {messages.receipt.taxHint}
           </span>
           {validation.hasNegativeTax && (
-            <p className="text-xs text-[var(--danger)]">
+            <p className="text-xs text-[var(--danger-text)]">
               ! {messages.receipt.negativeTaxWarning}
             </p>
           )}
@@ -406,7 +412,7 @@ export function ItemizedSplitEditor({
       )}
 
       {error && (
-        <p role="alert" className="text-xs text-[var(--danger)]">
+        <p role="alert" className="text-xs text-[var(--danger-text)]">
           {error}
         </p>
       )}

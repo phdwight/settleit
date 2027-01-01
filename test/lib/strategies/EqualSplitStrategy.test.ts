@@ -17,12 +17,17 @@ describe('EqualSplitStrategy', () => {
 
   it('handles three-way split with rounding', () => {
     const result = strategy.calculate(100, ['a', 'b', 'c']);
-    const total = result.reduce((sum, s) => sum + s.amount, 0);
-    expect(total).toBeCloseTo(100, 2);
-    // First participant gets the remainder
-    expect(result[0].amount).toBeCloseTo(33.34, 2);
-    expect(result[1].amount).toBeCloseTo(33.33, 2);
-    expect(result[2].amount).toBeCloseTo(33.33, 2);
+    expect(result.map(s => s.amount)).toEqual([33.34, 33.33, 33.33]);
+  });
+
+  it('spreads leftover cents one each so shares never differ by more than a cent', () => {
+    expect(strategy.calculate(10, ['a', 'b', 'c', 'd', 'e', 'f']).map(s => s.amount)).toEqual([
+      1.67, 1.67, 1.67, 1.67, 1.66, 1.66,
+    ]);
+    // The old "remainder to the first person" rule produced a negative share here.
+    expect(
+      strategy.calculate(0.05, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']).map(s => s.amount)
+    ).toEqual([0.01, 0.01, 0.01, 0.01, 0.01, 0, 0, 0]);
   });
 
   it('returns empty array for no participants', () => {
