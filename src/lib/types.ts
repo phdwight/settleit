@@ -61,7 +61,8 @@ export interface Expense {
   paidBy: PayerDetail[]; // one or more payers
   splitType: SplitType;
   splits: SplitDetail[]; // computed splits
-  receiptImage?: string; // base64 data URL (downscaled)
+  receiptImage?: string; // base64 data URL (downscaled); the first photo
+  moreReceiptImages?: string[]; // further photos of the same (long) receipt, in order
   receiptBreakdown?: ReceiptBreakdown;
   splitPercentages?: Record<string, number>;
   createdAt: number;
@@ -127,7 +128,12 @@ export interface SplitStrategy {
 
 // Dependency Inversion: Receipt scanner interface
 export interface IReceiptScanner {
-  scan(imageDataUrl: string, config: ReceiptScannerConfig, signal?: AbortSignal): Promise<ParsedReceipt>;
+  /** Pass several images when one long receipt was photographed in parts, top to bottom. */
+  scan(
+    images: string | string[],
+    config: ReceiptScannerConfig,
+    signal?: AbortSignal
+  ): Promise<ParsedReceipt>;
 }
 
 // Dependency Inversion: Storage interface

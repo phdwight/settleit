@@ -35,6 +35,16 @@ export const RECEIPT_EXTRACTION_PROMPT = [
   '- If the image is unreadable, blurry, or not a receipt, return merchant "", items [], tax 0, total 0, and currency "" — do not guess or invent values.',
 ].join('\n');
 
+/** Added to the prompt when one long receipt arrives as several photos. */
+export const MULTI_PHOTO_PROMPT =
+  'The images are consecutive photos of ONE long receipt, in order from top to bottom. Treat them as a single receipt. Neighbouring photos may overlap: if the same printed line appears in two photos, include it only once.';
+
+function buildPrompt(imageCount: number): string {
+  return imageCount > 1
+    ? `${RECEIPT_EXTRACTION_PROMPT}\n${MULTI_PHOTO_PROMPT}`
+    : RECEIPT_EXTRACTION_PROMPT;
+}
+
 export function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } {
   const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl.trim());
   if (!match) {
@@ -194,10 +204,11 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   async scan(
-    imageDataUrl: string,
+    images: string | string[],
     config: ReceiptScannerConfig,
     signal?: AbortSignal
   ): Promise<ParsedReceipt> {
+    const imageDataUrls = Array.isArray(images) ? images : [images];
     const apiKey = config.apiKey.trim();
     if (!apiKey) {
       throw new ReceiptScanError('noApiKey', 'API key is required.');
@@ -206,12 +217,15 @@ export class ReceiptScannerService implements IReceiptScanner {
 
     try {
       let rawText: string;
+      if (imageDataUrls.length === 0) {
+        throw new ReceiptScanError('invalidImage', 'No receipt image to scan.');
+      }
       if (config.provider === 'gemini') {
-        rawText = await this.callGemini(imageDataUrl, apiKey, model, signal);
+        rawText = await this.callGemini(imageDataUrls, apiKey, model, signal);
       } else if (config.provider === 'anthropic') {
-        rawText = await this.callAnthropic(imageDataUrl, apiKey, model, signal);
+        rawText = await this.callAnthropic(imageDataUrls, apiKey, model, signal);
       } else {
-        rawText = await this.callOpenAI(imageDataUrl, apiKey, model, signal);
+        rawText = await this.callOpenAI(imageDataUrls, apiKey, model, signal);
       }
       return normalizeParsedReceipt(parseJsonText(rawText));
     } catch (err) {
@@ -227,12 +241,12 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   private async callGemini(
-    imageDataUrl: string,
+    imageDataUrls: string[],
     apiKey: string,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
-    const { mimeType, base64 } = parseDataUrl(imageDataUrl);
+    const images = imageDataUrls.map(parseDataUrl);
     const normalizedModel = model.replace(/^models\//i, '');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(normalizedModel)}:generateContent`;
 
@@ -247,8 +261,8 @@ export class ReceiptScannerService implements IReceiptScanner {
           {
             role: 'user',
             parts: [
-              { text: RECEIPT_EXTRACTION_PROMPT },
-              { inlineData: { mimeType, data: base64 } },
+              { text: buildPrompt(images.length) },
+              ...images.map(({ mimeType, base64 }) => ({ inlineData: { mimeType, data: base64 } })),
             ],
           },
         ],
@@ -304,12 +318,12 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   private async callOpenAI(
-    imageDataUrl: string,
+    imageDataUrls: string[],
     apiKey: string,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
-    parseDataUrl(imageDataUrl);
+    imageDataUrls.forEach(parseDataUrl);
     const response = await this.fetchImpl('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -322,11 +336,11 @@ export class ReceiptScannerService implements IReceiptScanner {
           {
             role: 'user',
             content: [
-              { type: 'text', text: RECEIPT_EXTRACTION_PROMPT },
-              {
+              { type: 'text', text: buildPrompt(imageDataUrls.length) },
+              ...imageDataUrls.map(url => ({
                 type: 'image_url',
-                image_url: { url: imageDataUrl, detail: 'high' },
-              },
+                image_url: { url, detail: 'high' },
+              })),
             ],
           },
         ],
@@ -358,12 +372,12 @@ export class ReceiptScannerService implements IReceiptScanner {
   }
 
   private async callAnthropic(
-    imageDataUrl: string,
+    imageDataUrls: string[],
     apiKey: string,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
-    const { mimeType, base64 } = parseDataUrl(imageDataUrl);
+    const images = imageDataUrls.map(parseDataUrl);
     const response = await this.fetchImpl('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -380,8 +394,11 @@ export class ReceiptScannerService implements IReceiptScanner {
           {
             role: 'user',
             content: [
-              { type: 'image', source: { type: 'base64', media_type: mimeType, data: base64 } },
-              { type: 'text', text: RECEIPT_EXTRACTION_PROMPT },
+              ...images.map(({ mimeType, base64 }) => ({
+                type: 'image',
+                source: { type: 'base64', media_type: mimeType, data: base64 },
+              })),
+              { type: 'text', text: buildPrompt(images.length) },
             ],
           },
         ],

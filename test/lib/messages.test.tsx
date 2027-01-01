@@ -90,6 +90,12 @@ describe('messages', () => {
   });
 
   describe('expenses', () => {
+    it('pluralizes the receipt photo count', () => {
+      expect(messages.expenses.receiptPhotoCount(1)).toBe('1 photo');
+      expect(messages.expenses.receiptPhotoCount(0)).toBe('0 photos');
+      expect(messages.expenses.receiptPhotoCount(3)).toBe('3 photos');
+    });
+
     it('formats the remove title with the description', () => {
       expect(messages.expenses.removeTitle('Pizza')).toBe('Delete "Pizza"?');
     });

@@ -5,6 +5,7 @@ import { useApp } from '@/contexts/AppContext';
 import { TrashIcon, PencilIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formatAmount, normalizeCurrency } from '@/lib/currency';
+import { getReceiptImages } from '@/lib/receiptImages';
 import { messages } from '@/lib/messages';
 import type { Expense } from '@/lib/types';
 
@@ -158,13 +159,42 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                   </details>
                 );
               })()}
-              {expense.receiptImage && (
-                <button type="button" className="mt-2 receipt-thumb" onClick={e => { receiptOpenerRef.current = e.currentTarget; setViewingReceipt(expense.receiptImage!); }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={expense.receiptImage} alt={messages.expenses.receiptAlt} className="receipt-thumb-img" />
-                  <span className="text-xs text-[var(--muted)]">{messages.expenses.viewReceipt}</span>
-                </button>
-              )}
+              {(() => {
+                const images = getReceiptImages(expense);
+                if (images.length === 0) return null;
+                const open = (image: string) => (e: React.MouseEvent<HTMLButtonElement>) => {
+                  receiptOpenerRef.current = e.currentTarget;
+                  setViewingReceipt(image);
+                };
+                if (images.length === 1) {
+                  return (
+                    <button type="button" className="mt-2 receipt-thumb" onClick={open(images[0])}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={images[0]} alt={messages.expenses.receiptAlt} className="receipt-thumb-img" />
+                      <span className="text-xs text-[var(--muted)]">{messages.expenses.viewReceipt}</span>
+                    </button>
+                  );
+                }
+                return (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {images.map((image, index) => (
+                      <button
+                        key={index}
+                        type="button"
+                        className="receipt-thumb"
+                        onClick={open(image)}
+                        aria-label={messages.expenses.viewReceiptPhoto(index + 1, images.length)}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={image} alt="" className="receipt-thumb-img" />
+                      </button>
+                    ))}
+                    <span className="text-xs text-[var(--muted)]">
+                      {messages.expenses.receiptPhotoCount(images.length)}
+                    </span>
+                  </div>
+                );
+              })()}
             </li>
           );
         })}

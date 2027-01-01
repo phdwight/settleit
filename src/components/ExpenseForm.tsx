@@ -15,12 +15,13 @@ import { formatAmount, getEventCurrencyKeys, normalizeCurrency } from '@/lib/cur
 import { distributeByWeights, isMonetaryZero, roundCents } from '@/lib/money';
 import { generateId } from '@/lib/generateId';
 import { loadScannerConfig } from '@/lib/scannerSettings';
+import { getReceiptImages, MAX_RECEIPT_PHOTOS } from '@/lib/receiptImages';
 import { useScannerConfig } from '@/hooks/useScannerConfig';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { ReceiptScanError, ReceiptScannerService } from '@/lib/ReceiptScannerService';
 import { validateItemizedBreakdown, validatePercentages } from '@/lib/receiptValidation';
 import { messages } from '@/lib/messages';
-import { SparklesIcon } from '@/components/icons';
+import { CameraIcon, SparklesIcon } from '@/components/icons';
 import { CurrencySelect } from '@/components/CurrencySelect';
 import { ScannerSettingsForm } from '@/components/ScannerSettingsForm';
 import { ItemizedSplitEditor } from '@/components/ItemizedSplitEditor';
@@ -33,6 +34,12 @@ interface ExpenseFormProps {
 }
 
 type UnreadableReceiptState = 'none' | 'prompt' | 'retained';
+
+/** One receipt photo: the small copy that is saved, and (for new uploads) a sharper one for scanning. */
+interface ReceiptPhoto {
+  stored: string;
+  scan?: string;
+}
 
 const SPLIT_MODES: SplitType[] = ['equal', 'itemized', 'manual', 'percentage'];
 const defaultScannerService = new ReceiptScannerService();
@@ -120,8 +127,16 @@ export function ExpenseForm({
   );
 
   // Receipt image + itemized breakdown state
-  const [receiptImage, setReceiptImage] = useState<string | undefined>(expense?.receiptImage);
-  const [scanImage, setScanImage] = useState<string | undefined>(undefined);
+  const [photos, setPhotos] = useState<ReceiptPhoto[]>(() =>
+    expense ? getReceiptImages(expense).map(stored => ({ stored })) : []
+  );
+  // Mirror of `photos` for async handlers that must see the latest list.
+  const photosRef = useRef(photos);
+  const updatePhotos = (next: ReceiptPhoto[]) => {
+    photosRef.current = next;
+    setPhotos(next);
+  };
+  const receiptImage = photos[0]?.stored;
   const [receiptItems, setReceiptItems] = useState<ReceiptItem[]>(
     () => expense?.receiptBreakdown?.items ?? []
   );
@@ -157,6 +172,9 @@ export function ExpenseForm({
   }, [error, submitAttempt]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  // Set by "Recapture": the next upload replaces the photos instead of adding to them.
+  const replacePhotosRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const uploadSeqRef = useRef(0);
   const mountedRef = useRef(true);
@@ -226,7 +244,7 @@ export function ExpenseForm({
     });
   };
 
-  const runScan = async (imageDataUrl: string, config: ReceiptScannerConfig) => {
+  const runScan = async (images: string[], config: ReceiptScannerConfig) => {
     const prevController = abortRef.current;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -237,7 +255,12 @@ export function ExpenseForm({
     setScanStatus('');
 
     try {
-      const parsed = await scanner.scan(imageDataUrl, config, controller.signal);
+      // A single photo is passed as a plain string, several as a list in order.
+      const parsed = await scanner.scan(
+        images.length === 1 ? images[0] : images,
+        config,
+        controller.signal
+      );
       if (!mountedRef.current || abortRef.current !== controller || controller.signal.aborted) {
         return;
       }
@@ -316,9 +339,18 @@ export function ExpenseForm({
     setScanStatus(messages.receipt.scanCanceled);
   };
 
+  const clearFileInputs = () => {
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+  };
+
   const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    // A new photo replaces the old ones when the user is recapturing an
+    // unreadable receipt; otherwise it is added as the next part of the receipt.
+    const replace = replacePhotosRef.current || unreadableState === 'prompt';
+    replacePhotosRef.current = false;
     const seq = ++uploadSeqRef.current;
     const prevController = abortRef.current;
     abortRef.current = null;
@@ -327,24 +359,35 @@ export function ExpenseForm({
     setError('');
 
     try {
-      const [storedDataUrl, highResDataUrl] = await Promise.all([
-        downscaleImage(file, 800, 0.6),
-        downscaleImage(file, 1600, 0.85),
-      ]);
+      const added = await Promise.all(
+        files.map(async file => {
+          const [stored, scan] = await Promise.all([
+            downscaleImage(file, 800, 0.6),
+            downscaleImage(file, 1600, 0.85),
+          ]);
+          return { stored, scan };
+        })
+      );
       if (!mountedRef.current || uploadSeqRef.current !== seq) return;
+
+      const combined = replace ? added : [...photosRef.current, ...added];
+      const nextPhotos = combined.slice(0, MAX_RECEIPT_PHOTOS);
+      updatePhotos(nextPhotos);
+      clearFileInputs();
+      if (combined.length > MAX_RECEIPT_PHOTOS) {
+        setError(messages.receipt.photosIgnored(MAX_RECEIPT_PHOTOS));
+      }
 
       setUnreadableState('none');
       setScannedReceiptTotal(undefined);
       setScanError('');
       setScanStatus('');
-      setReceiptImage(storedDataUrl);
-      setScanImage(highResDataUrl);
 
       const activeConfig = loadScannerConfig();
       if (activeConfig) {
         setShowScannerSetup(false);
         if (isOnline) {
-          void runScan(highResDataUrl, activeConfig);
+          void runScan(nextPhotos.map(photo => photo.scan ?? photo.stored), activeConfig);
         }
       } else {
         setShowScannerSetup(true);
@@ -357,24 +400,42 @@ export function ExpenseForm({
 
   const handleRemoveReceipt = () => {
     uploadSeqRef.current += 1;
+    replacePhotosRef.current = false;
     const prevController = abortRef.current;
     abortRef.current = null;
     prevController?.abort();
     setUnreadableState('none');
     setScanning(false);
-    setReceiptImage(undefined);
-    setScanImage(undefined);
+    updatePhotos([]);
     setScannedReceiptTotal(undefined);
     setScanStatus('');
     setScanError('');
     setError('');
     setItemizedError('');
     setShowScannerSetup(false);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    clearFileInputs();
+  };
+
+  /** Removes one photo of several; the entered items stay until the user re-scans. */
+  const handleRemovePhoto = (index: number) => {
+    if (photos.length <= 1) {
+      handleRemoveReceipt();
+      return;
+    }
+    uploadSeqRef.current += 1;
+    const prevController = abortRef.current;
+    abortRef.current = null;
+    prevController?.abort();
+    setScanning(false);
+    setScanStatus('');
+    setScanError('');
+    setError('');
+    updatePhotos(photos.filter((_, i) => i !== index));
   };
 
   const handleRecaptureReceipt = () => {
     if (fileInputRef.current) {
+      replacePhotosRef.current = true;
       fileInputRef.current.value = '';
       fileInputRef.current.click();
     }
@@ -619,6 +680,7 @@ export function ExpenseForm({
       receiptBreakdown: savedBreakdown,
       participantIds: ids,
       receiptImage,
+      moreReceiptImages: photos.slice(1).map(photo => photo.stored),
     };
 
     if (pendingCustomCurrency !== null) {
@@ -646,8 +708,7 @@ export function ExpenseForm({
     setManualAmounts({});
     setPercentages({});
     setSelectedParticipants([]);
-    setReceiptImage(undefined);
-    setScanImage(undefined);
+    updatePhotos([]);
     setReceiptItems([]);
     setReceiptTax('');
     setTaxSplitMode('proportional');
@@ -656,7 +717,7 @@ export function ExpenseForm({
     setScanError('');
     setShowScannerSetup(false);
     setScanning(false);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    clearFileInputs();
     onSubmitted?.();
   };
 
@@ -666,7 +727,9 @@ export function ExpenseForm({
     );
   }
 
-  const scannableImage = scanImage ?? receiptImage;
+  const scanImages = photos.map(photo => photo.scan ?? photo.stored);
+  const hasPhotos = photos.length > 0;
+  const atPhotoLimit = photos.length >= MAX_RECEIPT_PHOTOS;
   const hasReceiptNotice =
     !scannerConfig && (!receiptImage || (!scanning && unreadableState !== 'prompt'));
   const showsReceiptDiff =
@@ -702,10 +765,41 @@ export function ExpenseForm({
           ref={fileInputRef}
           type="file"
           accept="image/*"
+          multiple
+          disabled={atPhotoLimit}
           onChange={handleReceiptChange}
           aria-describedby={hasReceiptNotice ? receiptNoticeId : undefined}
           className="input text-sm"
         />
+        {/* Opens the camera directly on phones; desktop browsers fall back to the file picker. */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleReceiptChange}
+          aria-label={messages.receipt.cameraInputAria}
+          className="hidden"
+          tabIndex={-1}
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => cameraInputRef.current?.click()}
+            className="btn btn-ghost btn-sm"
+            disabled={atPhotoLimit}
+          >
+            <CameraIcon className="w-3.5 h-3.5" />
+            <span>
+              {hasPhotos ? messages.receipt.addPhotoButton : messages.receipt.takePhotoButton}
+            </span>
+          </button>
+          <p className="text-xs text-[var(--muted)] flex-1 min-w-[12rem]">
+            {atPhotoLimit
+              ? messages.receipt.photoLimitReached(MAX_RECEIPT_PHOTOS)
+              : messages.receipt.multiPhotoHint(MAX_RECEIPT_PHOTOS)}
+          </p>
+        </div>
 
         {!scannerConfig && !receiptImage && (
           <div className="scanner-notice mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -725,18 +819,34 @@ export function ExpenseForm({
         )}
 
         {receiptImage && (
-          <div className="mt-2 flex items-start gap-3">
-            <div className="relative inline-block flex-shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={receiptImage} alt={messages.receipt.previewAlt} className="receipt-preview" />
-              <button
-                type="button"
-                onClick={handleRemoveReceipt}
-                className="icon-btn receipt-remove"
-                aria-label={messages.receipt.removeReceiptAria}
-              >
-                ✕
-              </button>
+          <div className="mt-2 flex flex-wrap items-start gap-3">
+            <div className="receipt-photo-list flex-shrink-0">
+              {photos.map((photo, index) => (
+                <div key={index} className="relative inline-block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photo.stored}
+                    alt={
+                      photos.length === 1
+                        ? messages.receipt.previewAlt
+                        : messages.receipt.photoAlt(index + 1, photos.length)
+                    }
+                    className="receipt-preview"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePhoto(index)}
+                    className="icon-btn receipt-remove"
+                    aria-label={
+                      photos.length === 1
+                        ? messages.receipt.removeReceiptAria
+                        : messages.receipt.removePhotoAria(index + 1, photos.length)
+                    }
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
             </div>
 
             <div className="flex-1 min-w-0 space-y-2">
@@ -797,11 +907,11 @@ export function ExpenseForm({
                       {messages.receipt.retainedManualNotice}
                     </p>
                   )}
-                  {scannerConfig && scannableImage ? (
+                  {scannerConfig && hasPhotos ? (
                     <>
                       <button
                         type="button"
-                        onClick={() => void runScan(scannableImage, scannerConfig)}
+                        onClick={() => void runScan(scanImages, scannerConfig)}
                         className="btn btn-ghost btn-sm"
                         disabled={!isOnline}
                       >
@@ -856,8 +966,8 @@ export function ExpenseForm({
               compact
               onSaved={config => {
                 setShowScannerSetup(false);
-                if (scannableImage && isOnline) {
-                  void runScan(scannableImage, config);
+                if (hasPhotos && isOnline) {
+                  void runScan(scanImages, config);
                 }
               }}
             />

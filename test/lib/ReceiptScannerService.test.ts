@@ -333,6 +333,74 @@ describe('ReceiptScannerService', () => {
     });
   });
 
+  describe('scan (several photos of one long receipt)', () => {
+    const SECOND_IMAGE = 'data:image/png;base64,d29ybGQ=';
+    const receipt = { merchant: 'M', items: [{ name: 'A', amount: 1 }], tax: 0, total: 1, currency: '' };
+    const overlapNote = /consecutive photos of ONE long receipt/;
+
+    it('sends every image plus the overlap instruction to Gemini', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(receipt) }] } }] })
+      );
+      await new ReceiptScannerService(fetchMock as unknown as typeof fetch).scan(
+        [SAMPLE_IMAGE, SECOND_IMAGE],
+        { provider: 'gemini', apiKey: 'k', model: 'm' }
+      );
+      const parts = JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts;
+      expect(parts[0].text).toMatch(overlapNote);
+      expect(parts.slice(1)).toEqual([
+        { inlineData: { mimeType: 'image/jpeg', data: 'aGVsbG8=' } },
+        { inlineData: { mimeType: 'image/png', data: 'd29ybGQ=' } },
+      ]);
+    });
+
+    it('sends every image plus the overlap instruction to OpenAI', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, { choices: [{ message: { content: JSON.stringify(receipt) } }] })
+      );
+      await new ReceiptScannerService(fetchMock as unknown as typeof fetch).scan(
+        [SAMPLE_IMAGE, SECOND_IMAGE],
+        { provider: 'openai', apiKey: 'k', model: 'm' }
+      );
+      const content = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+      expect(content[0].text).toMatch(overlapNote);
+      expect(content.slice(1).map((c: { image_url: { url: string } }) => c.image_url.url)).toEqual([
+        SAMPLE_IMAGE,
+        SECOND_IMAGE,
+      ]);
+    });
+
+    it('sends every image plus the overlap instruction to Anthropic', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(receipt) }] })
+      );
+      await new ReceiptScannerService(fetchMock as unknown as typeof fetch).scan(
+        [SAMPLE_IMAGE, SECOND_IMAGE],
+        { provider: 'anthropic', apiKey: 'k', model: 'm' }
+      );
+      const content = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+      expect(content.map((c: { type: string }) => c.type)).toEqual(['image', 'image', 'text']);
+      expect(content[1].source).toEqual({ type: 'base64', media_type: 'image/png', data: 'd29ybGQ=' });
+      expect(content[2].text).toMatch(overlapNote);
+    });
+
+    it('keeps the single-photo prompt unchanged and rejects an empty list', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        mockResponse(200, { choices: [{ message: { content: JSON.stringify(receipt) } }] })
+      );
+      const service = new ReceiptScannerService(fetchMock as unknown as typeof fetch);
+      await service.scan([SAMPLE_IMAGE], { provider: 'openai', apiKey: 'k', model: 'm' });
+      const content = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+      expect(content).toHaveLength(2);
+      expect(content[0].text).not.toMatch(overlapNote);
+
+      await expect(
+        service.scan([], { provider: 'openai', apiKey: 'k', model: 'm' })
+      ).rejects.toMatchObject({ code: 'invalidImage' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('error handling', () => {
     it('throws noApiKey when API key is blank', async () => {
       const service = new ReceiptScannerService(jest.fn());

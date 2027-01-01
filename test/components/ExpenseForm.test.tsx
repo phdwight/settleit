@@ -213,6 +213,141 @@ describe('ExpenseForm', () => {
     ]);
   });
 
+  describe('camera capture and multi-photo receipts', () => {
+    /** Gives every processed image its own data URL so photos can be told apart. */
+    function distinctImages() {
+      let n = 0;
+      HTMLCanvasElement.prototype.toDataURL = jest.fn(() => `data:image/jpeg;base64,img${++n}`);
+    }
+    const photo = (name: string) => new File(['r'], name, { type: 'image/jpeg' });
+    const okScan = {
+      merchant: 'Long Mart',
+      items: [{ name: 'Rice', amount: 30 }],
+      tax: 0,
+      total: 30,
+    };
+
+    it('offers a camera input and scans several photos together as one receipt', async () => {
+      const restoreImage = mockImageProcessing();
+      distinctImages();
+      saveScannerConfig({ provider: 'gemini', apiKey: 'k', model: '' });
+      const scanner = { scan: jest.fn().mockResolvedValue(okScan) };
+      try {
+        const user = userEvent.setup();
+        localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+        const onSubmitted = jest.fn();
+        render(
+          <AppProvider>
+            <ExpenseForm scanner={scanner} onSubmitted={onSubmitted} />
+            <ExpenseList />
+          </AppProvider>
+        );
+
+        const camera = screen.getByLabelText('Take a receipt photo with the camera');
+        expect(camera).toHaveAttribute('capture', 'environment');
+        expect(camera).toHaveAttribute('accept', 'image/*');
+        expect(screen.getByRole('button', { name: 'Take photo' })).toBeInTheDocument();
+
+        await user.upload(camera, photo('top.jpg'));
+        expect(await screen.findByText(/Found 1 item/)).toBeInTheDocument();
+        // One photo is still passed as a plain string (img1 stored, img2 for scanning).
+        expect(scanner.scan.mock.calls[0][0]).toBe('data:image/jpeg;base64,img2');
+
+        await user.upload(camera, photo('bottom.jpg'));
+        await waitFor(() => expect(scanner.scan).toHaveBeenCalledTimes(2));
+        expect(scanner.scan.mock.calls[1][0]).toEqual([
+          'data:image/jpeg;base64,img2',
+          'data:image/jpeg;base64,img4',
+        ]);
+        expect(screen.getByRole('button', { name: 'Add another photo' })).toBeInTheDocument();
+        expect(screen.getByAltText('Receipt photo 1 of 2')).toBeInTheDocument();
+        expect(screen.getByAltText('Receipt photo 2 of 2')).toBeInTheDocument();
+
+        await screen.findByText(/Found 1 item/);
+        await user.clear(screen.getByLabelText('Description'));
+        await user.type(screen.getByLabelText('Description'), 'Groceries');
+        await user.click(
+          within(screen.getByRole('group', { name: 'Paid By' })).getByRole('button', { name: 'Alice' })
+        );
+        const item = screen.getByLabelText('Item 1 name').closest('li')!;
+        await user.click(within(item).getByRole('button', { name: 'All' }));
+        await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+        expect(onSubmitted).toHaveBeenCalledTimes(1);
+        const saved = getStoredExpenses()[0];
+        expect(saved.receiptImage).toBe('data:image/jpeg;base64,img1');
+        expect(saved.moreReceiptImages).toEqual(['data:image/jpeg;base64,img3']);
+
+        expect(screen.getByRole('button', { name: 'View receipt photo 1 of 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'View receipt photo 2 of 2' })).toBeInTheDocument();
+        expect(screen.getByText('2 photos')).toBeInTheDocument();
+      } finally {
+        restoreImage();
+      }
+    });
+
+    it('removes a single photo, caps the count, and stops offering more at the limit', async () => {
+      const restoreImage = mockImageProcessing();
+      distinctImages();
+      try {
+        const user = userEvent.setup();
+        renderWithApp();
+        const fileInput = screen.getByLabelText('Receipt (optional)');
+        expect(fileInput).toHaveAttribute('multiple');
+
+        await user.upload(fileInput, [photo('a.jpg'), photo('b.jpg')]);
+        expect(await screen.findByAltText('Receipt photo 2 of 2')).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Remove receipt photo 1 of 2' }));
+        expect(screen.getByAltText('Receipt preview')).toHaveAttribute('src', 'data:image/jpeg;base64,img3');
+        expect(screen.getByRole('button', { name: 'Remove receipt' })).toBeInTheDocument();
+
+        await user.upload(fileInput, ['c', 'd', 'e', 'f', 'g'].map(n => photo(`${n}.jpg`)));
+        expect(await screen.findByAltText('Receipt photo 5 of 5')).toBeInTheDocument();
+        expect(screen.queryByAltText(/of 6/)).not.toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Only 5 photos fit on one expense; the extra photos were not added.'
+        );
+        expect(screen.getByText('Maximum of 5 photos reached.')).toBeInTheDocument();
+        expect(fileInput).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Add another photo' })).toBeDisabled();
+      } finally {
+        restoreImage();
+      }
+    });
+
+    it('replaces the photos when recapturing an unreadable receipt', async () => {
+      const restoreImage = mockImageProcessing();
+      distinctImages();
+      saveScannerConfig({ provider: 'gemini', apiKey: 'k', model: '' });
+      const scanner = {
+        scan: jest
+          .fn()
+          .mockRejectedValueOnce(new ReceiptScanError('unreadableReceipt'))
+          .mockResolvedValue(okScan),
+      };
+      try {
+        const user = userEvent.setup();
+        localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+        render(
+          <AppProvider>
+            <ExpenseForm scanner={scanner} />
+          </AppProvider>
+        );
+        const fileInput = screen.getByLabelText('Receipt (optional)');
+        await user.upload(fileInput, photo('blurry.jpg'));
+        expect(await screen.findByRole('button', { name: 'Recapture' })).toBeInTheDocument();
+
+        await user.upload(fileInput, photo('sharp.jpg'));
+        expect(await screen.findByText(/Found 1 item/)).toBeInTheDocument();
+        expect(screen.getByAltText('Receipt preview')).toHaveAttribute('src', 'data:image/jpeg;base64,img3');
+        expect(scanner.scan.mock.calls[1][0]).toBe('data:image/jpeg;base64,img4');
+      } finally {
+        restoreImage();
+      }
+    });
+  });
+
   it('opens a legacy single-payer expense for editing without crashing', () => {
     const legacy = {
       id: 'old-1',
