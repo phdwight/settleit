@@ -174,7 +174,11 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
           type="button"
           className="receipt-overlay"
           onClick={closeReceipt}
-          onKeyDown={e => e.key === 'Escape' && closeReceipt()}
+          onKeyDown={e => {
+            if (e.key === 'Escape') closeReceipt();
+            // The viewer is the only focusable element while it is open.
+            if (e.key === 'Tab') e.preventDefault();
+          }}
           aria-label={messages.expenses.closeReceiptAria}
           autoFocus
         >

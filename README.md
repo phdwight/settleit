@@ -576,20 +576,20 @@ Tests live under `test/` mirroring `src/` and run on Jest 30 + ts-jest with
 `jsdom` and `@testing-library/react`.
 
 ```bash
-npm test                 # run all 30 suites (296 tests) once
+npm test                 # run all 31 suites (299 tests) once
 npx jest --watch         # re-run affected tests on change
 npx jest AppProvider     # run a single suite by name
 npx jest --coverage      # full run with coverage report
 ```
 
-Current coverage (`npx jest --coverage`, 30 suites / 296 tests; only files imported by a test are counted, so untested files such as `BottomNav`, `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext`, `app/page.tsx` and `app/layout.tsx` are not in these figures):
+Current coverage (`npx jest --coverage`, 31 suites / 299 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
 
-- **Overall:** ~89.0% statements / ~90.9% lines / ~83.1% branches / ~85.0% functions.
-- **Core domain (`src/lib/`):** ~94.6% statements / ~96.0% lines (`DebtSimplifier`, `SplitCalculator`, `currency`, `generateId`, `money`, and `receiptValidation` at 100% statements).
-- **Split strategies (`src/lib/strategies/`):** ~98.5% statements / 100% lines.
-- **State (`src/contexts/`):** ~96.5% statements / ~97.1% lines.
-- **Hooks (`src/hooks/`):** ~92.9% statements / ~92.9% lines.
-- **Components (`src/components/`):** ~84.3% statements / ~86.9% lines.
+- **Overall:** ~90% statements / ~92% lines / ~84% branches / ~85% functions.
+- **Core domain (`src/lib/`):** ~95% statements / ~96% lines.
+- **Split strategies (`src/lib/strategies/`):** ~99% statements / 100% lines.
+- **State (`src/contexts/`):** ~99% statements / ~99% lines.
+- **Hooks (`src/hooks/`):** ~93% statements / ~93% lines.
+- **Components (`src/components/`):** ~86% statements / ~89% lines.
 
 ## Data & privacy
 

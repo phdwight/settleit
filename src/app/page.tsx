@@ -29,6 +29,8 @@ export default function Home() {
     setTrackedEventId(activeEventId);
     setSheetOpen(false);
     setEditingExpense(null);
+    // Back on the event list: the next event opened starts on Summary.
+    if (activeEventId === null) setTab('summary');
   }
 
   // No active event: show the events list. The FAB creates a new event.

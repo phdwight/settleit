@@ -128,6 +128,18 @@ describe('ExpenseForm', () => {
     expect(getStoredExpenses()[0].description).toBe('Taxi');
   });
 
+  it('saves the inline scanner key on Enter instead of submitting the expense form', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.click(screen.getByRole('button', { name: 'Set up scanner' }));
+    await user.type(screen.getByLabelText('API key'), 'test-key{Enter}');
+
+    expect(JSON.parse(localStorage.getItem(SCANNER_STORAGE_KEY)!)).toMatchObject({ apiKey: 'test-key' });
+    expect(screen.queryByText('Please enter a description.')).not.toBeInTheDocument();
+    expect(onSubmitted).not.toHaveBeenCalled();
+  });
+
   it('opens a legacy single-payer expense for editing without crashing', () => {
     const legacy = {
       id: 'old-1',

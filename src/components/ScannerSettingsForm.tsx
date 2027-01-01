@@ -186,7 +186,21 @@ export function ScannerSettingsForm({
 
   // Never nest a <form> inside another <form> (e.g. inline inside ExpenseForm).
   if (compact) {
-    return <div className="scanner-panel space-y-3">{fields}</div>;
+    return (
+      <div
+        className="scanner-panel space-y-3"
+        onKeyDown={e => {
+          // Inline inside another form: Enter must save these settings rather
+          // than submit the surrounding form.
+          if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type !== 'radio') {
+            e.preventDefault();
+            handleSave();
+          }
+        }}
+      >
+        {fields}
+      </div>
+    );
   }
 
   return (
