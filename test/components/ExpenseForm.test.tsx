@@ -162,6 +162,26 @@ describe('ExpenseForm', () => {
     ]);
   });
 
+  it('scrolls the top-level error into view on every rejected submit', async () => {
+    const scrollIntoView = jest.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const user = userEvent.setup();
+      renderWithApp();
+      await user.type(screen.getByLabelText('Description'), 'Cab');
+      await user.type(screen.getByLabelText('Total Amount'), '30');
+
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Please select at least one payer.');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('opens a legacy single-payer expense for editing without crashing', () => {
     const legacy = {
       id: 'old-1',

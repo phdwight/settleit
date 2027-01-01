@@ -84,14 +84,20 @@ export function ParticipantManager() {
             return (
               <li key={p.id} className="participant-chip">
                 <span className="participant-avatar">{p.name.charAt(0).toUpperCase()}</span>
-                <span className="flex-1 font-medium">{p.name}</span>
+                <span className="flex-1 min-w-0">
+                  <span className="block font-medium">{p.name}</span>
+                  {blockReason && (
+                    <span className="block text-xs text-[var(--text-secondary)]">
+                      {BLOCK_MESSAGES[blockReason].tooltip}
+                    </span>
+                  )}
+                </span>
                 <button
                   onClick={() => setPendingRemoval(p.id)}
                   className="icon-btn icon-btn-danger disabled:opacity-40 disabled:cursor-not-allowed"
                   aria-label={
                     blockReason ? BLOCK_MESSAGES[blockReason].hint : messages.participants.removeAria(p.name)
                   }
-                  title={blockReason ? BLOCK_MESSAGES[blockReason].tooltip : undefined}
                   disabled={blocked}
                 >
                   <XMarkIcon className="w-4 h-4" />

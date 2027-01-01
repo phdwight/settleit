@@ -52,6 +52,10 @@ describe('ParticipantManager', () => {
   it('disables removal for a participant who paid for an expense', () => {
     render(<AppProvider><ParticipantManager /></AppProvider>);
     expect(screen.getByRole('button', { name: /Remove disabled: this participant has paid/ })).toBeDisabled();
+    // The reason is visible text, not only a hover tooltip.
+    expect(
+      screen.getByText('This participant has paid for one or more expenses. Delete or reassign those expenses first.')
+    ).toBeInTheDocument();
   });
 
   it('spells out affected expenses and payments, and cancel changes nothing', async () => {

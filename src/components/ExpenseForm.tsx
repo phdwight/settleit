@@ -148,6 +148,14 @@ export function ExpenseForm({
   const [percentError, setPercentError] = useState('');
   const [itemizedError, setItemizedError] = useState('');
 
+  // The form scrolls inside its sheet and the submit button sits at the bottom,
+  // so bring the top-level error into view each time a submit is rejected.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error, submitAttempt]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const uploadSeqRef = useRef(0);
@@ -442,6 +450,7 @@ export function ExpenseForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitAttempt(n => n + 1);
     setError('');
     setManualError('');
     setPercentError('');
@@ -667,7 +676,7 @@ export function ExpenseForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-      {error && <p role="alert" className="error-msg">{error}</p>}
+      {error && <p ref={errorRef} role="alert" className="error-msg">{error}</p>}
 
       <div className="form-group">
         <div className="flex items-center justify-between gap-2">
