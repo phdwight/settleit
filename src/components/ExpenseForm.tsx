@@ -528,7 +528,11 @@ export function ExpenseForm({
     setItemizedError('');
 
     if (unreadableState === 'prompt') {
-      setError(messages.receipt.errors.unreadableUnresolved);
+      setError(
+        photos.length > 1
+          ? messages.receipt.errors.unreadableUnresolvedMulti
+          : messages.receipt.errors.unreadableUnresolved
+      );
       return;
     }
 

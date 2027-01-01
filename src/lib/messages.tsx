@@ -275,6 +275,8 @@ export const messages = {
     errors: {
       unreadableUnresolved:
         'No data was extracted from the uploaded receipt. Choose Recapture, Delete image, or Retain image before saving.',
+      unreadableUnresolvedMulti:
+        'No data was extracted from the uploaded receipt photos. Remove an unclear photo with ✕ and add it again, or choose Delete image or Retain image before saving.',
       retainedRequiresItems:
         'Because you retained an unreadable receipt image, switch to By item and manually enter its items (or delete/recapture the image).',
       retainedNoItems: 'Enter the items from the retained receipt image before saving.',

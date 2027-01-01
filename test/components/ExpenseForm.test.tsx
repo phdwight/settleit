@@ -362,6 +362,13 @@ describe('ExpenseForm', () => {
         expect(screen.getByRole('button', { name: 'Add another photo' })).toBeDisabled();
         expect(fileInput).toBeDisabled();
 
+        // Saving is blocked with a message that names only the choices on screen.
+        await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+        expect(
+          screen.getByText(/Remove an unclear photo with ✕ and add it again, or choose Delete image or Retain image/)
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Choose Recapture/)).not.toBeInTheDocument();
+
         await user.click(screen.getByRole('button', { name: 'Remove receipt photo 5 of 5' }));
         await waitFor(() => expect(screen.getByRole('button', { name: 'Add another photo' })).toHaveFocus());
 
