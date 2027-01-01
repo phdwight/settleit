@@ -57,6 +57,23 @@ describe('ScannerSettingsForm', () => {
     expect(keyInput).toHaveValue('');
   });
 
+  it('offers Anthropic Claude, switches to its default model, and saves it', async () => {
+    const user = userEvent.setup();
+    render(<ScannerSettingsForm />);
+
+    await user.click(screen.getByRole('radio', { name: 'Anthropic Claude' }));
+    expect(screen.getByLabelText('Model')).toHaveValue('claude-opus-5-6');
+    expect(screen.getByPlaceholderText('Enter Anthropic Claude API key')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('API key'), 'sk-ant-abc');
+    await user.click(screen.getByRole('button', { name: 'Save scanner settings' }));
+    expect(loadScannerConfig()).toEqual({
+      provider: 'anthropic',
+      apiKey: 'sk-ant-abc',
+      model: 'claude-opus-5-6',
+    });
+  });
+
   it('reports an error instead of success when the key cannot be written', async () => {
     const user = userEvent.setup();
     const onSaved = jest.fn();

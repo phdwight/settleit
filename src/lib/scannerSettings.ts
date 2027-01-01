@@ -5,6 +5,7 @@ export const SCANNER_STORAGE_KEY = 'settleit_scanner_config';
 export const DEFAULT_VISION_MODELS: Record<VisionProvider, string> = {
   gemini: 'gemini-3.8-flash',
   openai: 'gpt-4o-mini',
+  anthropic: 'claude-opus-5-6',
 };
 
 const listeners = new Set<() => void>();
@@ -12,7 +13,7 @@ let cachedRaw: string | null | undefined;
 let cachedSnapshot: ReceiptScannerConfig | null = null;
 
 function isVisionProvider(value: unknown): value is VisionProvider {
-  return value === 'gemini' || value === 'openai';
+  return value === 'gemini' || value === 'openai' || value === 'anthropic';
 }
 
 function parseRawConfig(raw: string | null): ReceiptScannerConfig | null {

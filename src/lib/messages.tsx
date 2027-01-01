@@ -291,6 +291,7 @@ export const messages = {
     providerNames: {
       gemini: 'Google Gemini',
       openai: 'OpenAI',
+      anthropic: 'Anthropic Claude',
     } as Record<VisionProvider, string>,
     apiKeyLabel: 'API key',
     apiKeyPlaceholder: (providerName: string) => `Enter ${providerName} API key`,
@@ -308,10 +309,10 @@ export const messages = {
     saveFailedError:
       'Scanner settings could not be saved: this browser’s storage is full or unavailable.',
     apiKeyRequiredNotice:
-      'To use receipt upload and automatic scanning, enter your OpenAI or Google Gemini API key.',
+      'To use receipt upload and automatic scanning, enter your Google Gemini, OpenAI, or Anthropic API key.',
     setupApiKeyButton: 'Enter API key',
     inlinePrompt:
-      'Enter your OpenAI or Google Gemini API key below to scan this receipt and extract its total, items, and tax.',
+      'Enter your Google Gemini, OpenAI, or Anthropic API key below to scan this receipt and extract its total, items, and tax.',
     setupCta: 'Set up scanner',
     hideSetup: 'Hide setup',
     changeKeyCta: 'Scanner settings',

@@ -242,6 +242,97 @@ describe('ReceiptScannerService', () => {
     });
   });
 
+  describe('scan (Anthropic)', () => {
+    const anthropicBody = (overrides: Record<string, unknown> = {}) => ({
+      stop_reason: 'end_turn',
+      content: [
+        { type: 'thinking', thinking: '' },
+        {
+          type: 'text',
+          text: JSON.stringify({
+            merchant: 'Cafe',
+            items: [{ name: 'Latte', amount: 5 }],
+            tax: 0.5,
+            total: 5.5,
+            currency: 'usd',
+          }),
+        },
+      ],
+      ...overrides,
+    });
+
+    it('sends a Messages request with x-api-key, browser-access header, image block and json_schema', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(mockResponse(200, anthropicBody()));
+      const service = new ReceiptScannerService(fetchMock as unknown as typeof fetch);
+
+      const result = await service.scan(SAMPLE_IMAGE, {
+        provider: 'anthropic',
+        apiKey: ' sk-ant-test ',
+        model: '',
+      });
+
+      expect(result).toEqual({
+        merchant: 'Cafe',
+        items: [{ name: 'Latte', amount: 5 }],
+        tax: 0.5,
+        total: 5.5,
+        currency: 'USD',
+      });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://api.anthropic.com/v1/messages');
+      expect(init.headers).toMatchObject({
+        'x-api-key': 'sk-ant-test',
+        'anthropic-version': '2026-10-21',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      });
+      const body = JSON.parse(init.body);
+      expect(body.model).toBe('claude-opus-5-6');
+      expect(body.messages[0].content[0]).toEqual({
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/jpeg', data: 'aGVsbG8=' },
+      });
+      expect(body.output_config.format.type).toBe('json_schema');
+      expect(body.output_config.format.schema.additionalProperties).toBe(false);
+    });
+
+    it('discards refusals, truncated output and schema failures as invalidResponse', async () => {
+      for (const stop_reason of ['refusal', 'max_tokens', 'schema_enforcement_failed']) {
+        const fetchMock = jest.fn().mockResolvedValue(mockResponse(200, anthropicBody({ stop_reason })));
+        const service = new ReceiptScannerService(fetchMock as unknown as typeof fetch);
+        await expect(
+          service.scan(SAMPLE_IMAGE, { provider: 'anthropic', apiKey: 'k', model: 'claude-opus-5-6' })
+        ).rejects.toMatchObject({ code: 'invalidResponse' });
+      }
+      const empty = jest.fn().mockResolvedValue(mockResponse(200, anthropicBody({ content: [] })));
+      await expect(
+        new ReceiptScannerService(empty as unknown as typeof fetch).scan(SAMPLE_IMAGE, {
+          provider: 'anthropic',
+          apiKey: 'k',
+          model: 'claude-opus-5-6',
+        })
+      ).rejects.toMatchObject({ code: 'invalidResponse' });
+    });
+
+    it('maps Anthropic HTTP errors to specific error codes', async () => {
+      const cases: Array<[number, string, string]> = [
+        [401, 'authentication_error', 'invalidKey'],
+        [403, 'permission_error', 'invalidKey'],
+        [404, 'not_found_error', 'modelNotFound'],
+        [429, 'rate_limit_error', 'rateLimited'],
+        [529, 'overloaded_error', 'apiError'],
+      ];
+      for (const [status, type, code] of cases) {
+        const fetchMock = jest
+          .fn()
+          .mockResolvedValue(mockResponse(status, { type: 'error', error: { type, message: 'nope' } }));
+        const service = new ReceiptScannerService(fetchMock as unknown as typeof fetch);
+        await expect(
+          service.scan(SAMPLE_IMAGE, { provider: 'anthropic', apiKey: 'k', model: 'm' })
+        ).rejects.toMatchObject({ code });
+      }
+    });
+  });
+
   describe('error handling', () => {
     it('throws noApiKey when API key is blank', async () => {
       const service = new ReceiptScannerService(jest.fn());

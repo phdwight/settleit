@@ -77,8 +77,8 @@ works offline as an installable PWA.
   single-currency events and embedded inside each currency card for
   multi-currency events.
 - **AI receipt scanning (BYOK)** — upload a receipt and use your own **Google
-  Gemini** (default `gemini-3.8-flash`) or **OpenAI** (default `gpt-4o-mini`)
-  API key via [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) to
+  Gemini** (default `gemini-3.8-flash`), **OpenAI** (default `gpt-4o-mini`), or
+  **Anthropic Claude** (default `claude-opus-5-6`) API key via [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) to
   extract the merchant, line items, tax, total, and currency directly from the
   browser. Shows an up-front API key setup notice when unconfigured. If a scan
   returns unreadable or invalid data, the user must choose **Recapture**,
@@ -101,7 +101,7 @@ works offline as an installable PWA.
   currencies and `receiptBreakdown` data on import). Import is available both
   on the **Your Events** screen (even before creating an event) and under
   **More**.
-- **Offline-first PWA** — [`public/sw.js`](public/sw.js) (`settleit-v11`)
+- **Offline-first PWA** — [`public/sw.js`](public/sw.js) (`settleit-v12`)
   precaches the app shell and hashed `/_next/static/` bundles for offline
   launch, [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx)
   prompts cleanly on updates via `SKIP_WAITING`,
@@ -138,8 +138,8 @@ change hands to settle it?"
    any preset or custom 3-letter ISO currency) and add its **participants**.
 2. **Log expenses** with a currency, one or more payers, and one of four split
    modes (`equal`, `itemized`, `manual`, or `percentage`), optionally uploading
-   a receipt to extract merchant, items, tax, total, and currency via Gemini or
-   OpenAI.
+   a receipt to extract merchant, items, tax, total, and currency via Gemini,
+   OpenAI or Anthropic.
 3. The app groups expenses and recorded settlements by currency (without
    cross-currency summing or conversion), computes each participant's **net
    balance** (paid − owed + settlements sent − settlements received), and runs
@@ -188,8 +188,8 @@ flowchart TB
 
   subgraph Platform["Browser Runtime, Storage & External APIs"]
     LS["localStorage: settleit_state, settleit_scanner_config, settleit_theme, settleit_install_dismissed"]
-    SW["public/sw.js (settleit-v11) & Cache Storage"]
-    AI["HTTPS BYOK: Google Gemini & OpenAI APIs"]
+    SW["public/sw.js (settleit-v12) & Cache Storage"]
+    AI["HTTPS BYOK: Google Gemini, OpenAI & Anthropic APIs"]
   end
 
   Shell --> Events
@@ -318,7 +318,7 @@ sequenceDiagram
   actor U as User
   participant F as ExpenseForm
   participant S as ReceiptScannerService
-  participant API as Gemini or OpenAI API
+  participant API as Gemini, OpenAI or Anthropic API
   participant V as receiptValidation
   participant C as AppContext + SplitCalculator
   participant ST as StorageService
@@ -363,7 +363,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  subgraph Install["Install & Update (public/sw.js: settleit-v11)"]
+  subgraph Install["Install & Update (public/sw.js: settleit-v12)"]
     I1["Register sw.js with scope ${basePath}/"] --> I2["Best-effort CORE_ASSETS (allSettled); required ./ & scope"]
     I2 --> I3["extractAppAssetUrls scrapes /_next/static/*"]
     I3 --> I4{"Existing active SW?"}
@@ -378,7 +378,7 @@ flowchart LR
 
   subgraph Fetch["Fetch Routing (same-origin GET only)"]
     F1["Incoming GET request"] --> F2{"Same origin?"}
-    F2 -- No --> F3["Pass through (Gemini / OpenAI APIs)"]
+    F2 -- No --> F3["Pass through (Gemini / OpenAI / Anthropic APIs)"]
     F2 -- Yes --> F4{"Request kind?"}
     F4 -- "mode: navigate" --> F5["Network-first, update cache; fallback: request, ./, scope, error"]
     F4 -- "/_next/static/*" --> F6["Cache-first for immutable hashed bundles"]
@@ -398,8 +398,8 @@ Each decision below reflects what is implemented in the current codebase.
 | **ADR-04** | Cent-precision money helpers & exact-sum reconciliation | [`src/lib/money.ts`](src/lib/money.ts) defines `MONEY_EPSILON = 0.005`, `roundCents`, `isMonetaryZero`, and `distributeByWeights` (largest-remainder / Hamilton cent allocation) used by percentage and itemized strategies. [`EqualSplitStrategy`](src/lib/strategies/EqualSplitStrategy.ts) uses the same allocation with equal weights, so leftover cents go one each to the earliest participants. In [`personBreakdown.ts`](src/lib/personBreakdown.ts), `reconcileLineCents` absorbs rounding only across fractional lines, keeping solo integer-cent items untouched and surfacing any irreducible delta as an explicit `'adjustment'` line. | Split amounts and itemized breakdowns always sum exactly to the expense total; equal shares never differ by more than `$0.01`. |
 | **ADR-05** | Strict per-currency isolation with no FX conversion | [`src/lib/currency.ts`](src/lib/currency.ts) normalizes 3-letter ISO 4217 codes (19 presets plus custom codes) and orders currencies deterministically via `getEventCurrencyKeys`: event `defaultCurrency` first (if used), secondary ISO codes by first appearance across expenses and payments, and untagged `UNSPECIFIED_CURRENCY` (`''`) last. [`DebtSimplifier.simplifyByCurrency`](src/lib/DebtSimplifier.ts) partitions expenses and payments by currency key before balancing, and [`DebtSummary`](src/components/DebtSummary.tsx) renders one isolated card per currency (each embedding a `useId()`-scoped [`PersonItemBreakdown`](src/components/PersonItemBreakdown.tsx)). | Zero silent FX errors or distorted totals, and 100% backwards compatibility for legacy untagged records (`currency: undefined`); users settle each currency separately rather than converting across rates. |
 | **ADR-06** | Precomputed splits, separate `Payment` settlements & participant guards | `Expense.paidBy` is an array (`PayerDetail[]`) to support multi-payer bills while preserving legacy single-payer string handling in `DebtSimplifier`, `ExpenseList`, `participantGuards`, and `personBreakdown`. Settlements are stored in `Event.payments` separately from `expenses` so logging a payback reduces debt without inflating **Total Spent**. [`participantGuards.ts`](src/lib/participantGuards.ts) blocks removing anyone with reason `'payer'`, `'exclusiveItem'`, or `'solePercentage'`; removing a shared member drops their payments and recalculates/renormalizes affected equal, percentage (via `distributeByWeights(100, ...)`), and itemized splits inside the reducer. | Fast live balance calculation and intact expense invariants; editing history requires keeping precomputed `splits` and `receiptBreakdown` synchronized in the reducer. |
-| **ADR-07** | BYOK direct-to-provider AI receipt scanning & unreadable recovery | [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) posts directly from the browser using structured JSON schemas to Gemini (`default: gemini-3.8-flash`) or OpenAI (`default: gpt-4o-mini`). API keys stay isolated in `settleit_scanner_config` (never exported in event JSON). [`ExpenseForm`](src/components/ExpenseForm.tsx) downscales uploads twice (`800px / 0.6` stored as base64, `1600px / 0.85` for scanning), strips duplicate VAT when line items already sum to the printed grand total, and enforces an explicit choice (**Recapture**, **Delete image**, or **Retain image**) when no readable receipt data is returned. | No proxy server or developer API cost, and clear error recovery instead of silent garbage data; scanning requires internet access and a user-supplied key, and base64 images increase `localStorage` usage. |
-| **ADR-08** | Hand-written service worker with user-confirmed updates | [`public/sw.js`](public/sw.js) (`CACHE_NAME = 'settleit-v11'`) avoids Workbox/Next.js plugin friction under `output: 'export'` and GitHub Pages' dynamic `/settleit` `basePath`. It dynamically scrapes `/_next/static/` URLs from `./`, activates immediately only on first install, checks for updates on `visibilitychange` in [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx), and waits for explicit user confirmation (`SKIP_WAITING`) before claiming clients and reloading once. Cross-origin API calls pass straight through to the network. | Predictable offline launches with no mid-form reloads during active editing; `CACHE_NAME` must be bumped manually whenever app-shell assets change. |
+| **ADR-07** | BYOK direct-to-provider AI receipt scanning & unreadable recovery | [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) posts directly from the browser using structured JSON schemas to Gemini (`default: gemini-3.8-flash`), OpenAI (`default: gpt-4o-mini`) or Anthropic (`default: claude-opus-5-6`). API keys stay isolated in `settleit_scanner_config` (never exported in event JSON). [`ExpenseForm`](src/components/ExpenseForm.tsx) downscales uploads twice (`800px / 0.6` stored as base64, `1600px / 0.85` for scanning), strips duplicate VAT when line items already sum to the printed grand total, and enforces an explicit choice (**Recapture**, **Delete image**, or **Retain image**) when no readable receipt data is returned. | No proxy server or developer API cost, and clear error recovery instead of silent garbage data; scanning requires internet access and a user-supplied key, and base64 images increase `localStorage` usage. |
+| **ADR-08** | Hand-written service worker with user-confirmed updates | [`public/sw.js`](public/sw.js) (`CACHE_NAME = 'settleit-v12'`) avoids Workbox/Next.js plugin friction under `output: 'export'` and GitHub Pages' dynamic `/settleit` `basePath`. It dynamically scrapes `/_next/static/` URLs from `./`, activates immediately only on first install, checks for updates on `visibilitychange` in [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx), and waits for explicit user confirmation (`SKIP_WAITING`) before claiming clients and reloading once. Cross-origin API calls pass straight through to the network. | Predictable offline launches with no mid-form reloads during active editing; `CACHE_NAME` must be bumped manually whenever app-shell assets change. |
 | **ADR-09** | Mobile-first bottom-tab shell, theme tokens & centralized copy | [`page.tsx`](src/app/page.tsx) switches between [`EventManager`](src/components/EventManager.tsx) and the active event's 4-tab [`BottomNav`](src/components/BottomNav.tsx) (**Summary**, **Expenses**, **People**, **More**) plus a bottom [`Sheet`](src/components/Sheet.tsx) for add/edit forms (where `Escape` inside [`CurrencySelect`](src/components/CurrencySelect.tsx)'s custom code input stops propagation so it closes only the inline editor, not the sheet). [`ThemeContext`](src/contexts/ThemeContext.tsx) supports `light`, `dark`, and `high-contrast`, and [`globals.css`](src/app/globals.css) uses explicit theme-scoped `rgba()` tokens where needed (e.g. `--totals-bar-bg`, `--danger-hover-bg`) instead of `color-mix()` to avoid LightningCSS emitting low-contrast fallbacks. Newer UI copy routes through [`src/lib/messages.tsx`](src/lib/messages.tsx) (plain strings/JSX for static copy and functions for dynamic copy). | Consistent mobile UX, resilient contrast across themes/engines, and a clear path to future localization; no URL sub-routes or deep links per event/tab. |
 
 ## Tech stack
@@ -475,7 +475,7 @@ lessons/                    Durable repo-specific engineering lessons
 public/
   icons/                    icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png
   manifest.json             PWA manifest (standalone, any + maskable icons, relative scope)
-  sw.js                     Service worker (settleit-v11: precache + SKIP_WAITING updates)
+  sw.js                     Service worker (settleit-v12: precache + SKIP_WAITING updates)
   (unused starter SVGs: file.svg, globe.svg, next.svg, vercel.svg, window.svg)
 src/
   app/
@@ -501,7 +501,7 @@ src/
     PercentageSplitEditor.tsx Percentage inputs with cent-exact live preview
     SaveErrorBanner.tsx     Warning shown when a change could not be saved to localStorage
     PersonItemBreakdown.tsx Collapsible per-person itemized expense & balance breakdown
-    ScannerSettingsForm.tsx BYOK Gemini/OpenAI API key and model configuration
+    ScannerSettingsForm.tsx BYOK Gemini/OpenAI/Anthropic API key and model configuration
     ServiceWorkerRegistration.tsx SW registration, visibility update checks, update banner
     Sheet.tsx               Modal bottom sheet for event and expense forms
     ThemeToggle.tsx         Light / dark / high-contrast toggle group
@@ -515,7 +515,7 @@ src/
   lib/
     DebtSimplifier.ts       Per-currency net balances & greedy debt settlement
     EventExportService.ts   Self-contained JSON export/import with sanitization
-    ReceiptScannerService.ts BYOK Gemini & OpenAI REST client + receipt normalization
+    ReceiptScannerService.ts BYOK Gemini, OpenAI & Anthropic REST client + receipt normalization
     SplitCalculator.ts      SplitStrategy registry and dispatcher
     StorageService.ts       SSR-safe localStorage adapter + legacy pre-events migration
     currency.ts             ISO normalization, formatting, and event currency ordering
@@ -576,13 +576,13 @@ Tests live under `test/` mirroring `src/` and run on Jest 30 + ts-jest with
 `jsdom` and `@testing-library/react`.
 
 ```bash
-npm test                 # run all 31 suites (307 tests) once
+npm test                 # run all 31 suites (313 tests) once
 npx jest --watch         # re-run affected tests on change
 npx jest AppProvider     # run a single suite by name
 npx jest --coverage      # full run with coverage report
 ```
 
-Current coverage (`npx jest --coverage`, 31 suites / 307 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
+Current coverage (`npx jest --coverage`, 31 suites / 313 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
 
 - **Overall:** ~90% statements / ~92% lines / ~84% branches / ~86% functions.
 - **Core domain (`src/lib/`):** ~95% statements / ~96% lines.
@@ -604,7 +604,7 @@ no account, and no analytics. Four `localStorage` keys are used:
 | `settleit_install_dismissed` | Persists dismissal of the PWA install prompt | No |
 
 - When you scan a receipt, the downscaled image is sent directly from your
-  browser over HTTPS to the Gemini or OpenAI endpoint you configured.
+  browser over HTTPS to the Gemini, OpenAI or Anthropic endpoint you configured.
 - Exported event JSON embeds downscaled receipt images so backups stay
   self-contained.
 - **Back up or move data** with **More → Export this event** (JSON), and
@@ -646,7 +646,7 @@ To deploy elsewhere, run `npm run build` and serve `out/` as static files.
 - **English only** for now, though copy is centralized and i18n-ready in
   [`src/lib/messages.tsx`](src/lib/messages.tsx).
 - **AI receipt scanning requires internet access and a BYOK API key** (Google
-  Gemini or OpenAI); manual entry works completely offline.
+  Gemini, OpenAI or Anthropic); manual entry works completely offline.
 
 ## Contributing
 

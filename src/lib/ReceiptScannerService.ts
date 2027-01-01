@@ -115,6 +115,31 @@ export function normalizeParsedReceipt(raw: unknown): ParsedReceipt {
   return { merchant, items, tax, total, ...(currency ? { currency } : {}) };
 }
 
+/** JSON Schema for the extracted receipt, shared by the OpenAI and Anthropic requests. */
+const RECEIPT_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    merchant: { type: 'string' },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          amount: { type: 'number' },
+        },
+        required: ['name', 'amount'],
+        additionalProperties: false,
+      },
+    },
+    tax: { type: 'number' },
+    total: { type: 'number' },
+    currency: { type: 'string' },
+  },
+  required: ['merchant', 'items', 'tax', 'total', 'currency'],
+  additionalProperties: false,
+};
+
 function classifyHttpError(status: number, bodyText: string): ReceiptScanError {
   let detail = '';
   let hasApiKeyInvalidReason = false;
@@ -180,10 +205,14 @@ export class ReceiptScannerService implements IReceiptScanner {
     const model = config.model.trim() || DEFAULT_VISION_MODELS[config.provider];
 
     try {
-      const rawText =
-        config.provider === 'gemini'
-          ? await this.callGemini(imageDataUrl, apiKey, model, signal)
-          : await this.callOpenAI(imageDataUrl, apiKey, model, signal);
+      let rawText: string;
+      if (config.provider === 'gemini') {
+        rawText = await this.callGemini(imageDataUrl, apiKey, model, signal);
+      } else if (config.provider === 'anthropic') {
+        rawText = await this.callAnthropic(imageDataUrl, apiKey, model, signal);
+      } else {
+        rawText = await this.callOpenAI(imageDataUrl, apiKey, model, signal);
+      }
       return normalizeParsedReceipt(parseJsonText(rawText));
     } catch (err) {
       if (err instanceof ReceiptScanError) throw err;
@@ -306,29 +335,7 @@ export class ReceiptScannerService implements IReceiptScanner {
           json_schema: {
             name: 'receipt_extraction',
             strict: true,
-            schema: {
-              type: 'object',
-              properties: {
-                merchant: { type: 'string' },
-                items: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      name: { type: 'string' },
-                      amount: { type: 'number' },
-                    },
-                    required: ['name', 'amount'],
-                    additionalProperties: false,
-                  },
-                },
-                tax: { type: 'number' },
-                total: { type: 'number' },
-                currency: { type: 'string' },
-              },
-              required: ['merchant', 'items', 'tax', 'total', 'currency'],
-              additionalProperties: false,
-            },
+            schema: RECEIPT_JSON_SCHEMA,
           },
         },
       }),
@@ -348,5 +355,66 @@ export class ReceiptScannerService implements IReceiptScanner {
       throw new ReceiptScanError('invalidResponse', 'Empty response from OpenAI.');
     }
     return content;
+  }
+
+  private async callAnthropic(
+    imageDataUrl: string,
+    apiKey: string,
+    model: string,
+    signal?: AbortSignal
+  ): Promise<string> {
+    const { mimeType, base64 } = parseDataUrl(imageDataUrl);
+    const response = await this.fetchImpl('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2026-10-21',
+        // Required for requests sent straight from a browser with the user's own key.
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 16000,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: mimeType, data: base64 } },
+              { type: 'text', text: RECEIPT_EXTRACTION_PROMPT },
+            ],
+          },
+        ],
+        output_config: { format: { type: 'json_schema', schema: RECEIPT_JSON_SCHEMA } },
+      }),
+      signal,
+    });
+
+    if (!response.ok) {
+      throw classifyHttpError(response.status, await response.text());
+    }
+
+    const payload = await readJsonBody<{
+      stop_reason?: string | null;
+      content?: Array<{ type?: string; text?: string }>;
+    }>(response);
+
+    // Only a normal finish carries complete, schema-valid JSON. A refusal,
+    // a cut-off (`max_tokens`) or `schema_enforcement_failed` must be discarded.
+    if (payload.stop_reason !== 'end_turn') {
+      throw new ReceiptScanError(
+        'invalidResponse',
+        `Anthropic stopped without a complete answer (${payload.stop_reason ?? 'unknown'}).`
+      );
+    }
+
+    const textBlocks = (payload.content ?? []).filter(
+      block => block && block.type === 'text' && typeof block.text === 'string'
+    );
+    const text = textBlocks[textBlocks.length - 1]?.text?.trim();
+    if (!text) {
+      throw new ReceiptScanError('invalidResponse', 'Empty response from Anthropic.');
+    }
+    return text;
   }
 }

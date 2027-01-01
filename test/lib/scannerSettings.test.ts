@@ -28,6 +28,15 @@ describe('scannerSettings', () => {
     });
   });
 
+  it('saves and loads an anthropic config with its default model', () => {
+    saveScannerConfig({ provider: 'anthropic', apiKey: 'sk-ant-test', model: '' });
+    expect(loadScannerConfig()).toEqual({
+      provider: 'anthropic',
+      apiKey: 'sk-ant-test',
+      model: 'claude-opus-5-6',
+    });
+  });
+
   it('saves and loads custom openai model', () => {
     saveScannerConfig({ provider: 'openai', apiKey: 'sk-test', model: 'gpt-4.1-mini' });
     expect(loadScannerConfig()).toEqual({
