@@ -90,6 +90,12 @@ describe('messages', () => {
   });
 
   describe('expenses', () => {
+    it('pluralizes the merged-duplicates note', () => {
+      expect(messages.receipt.mergedDuplicates(1)).toBe('Merged 1 repeated line from overlapping photos.');
+      expect(messages.receipt.mergedDuplicates(0)).toBe('Merged 0 repeated lines from overlapping photos.');
+      expect(messages.receipt.mergedDuplicates(3)).toBe('Merged 3 repeated lines from overlapping photos.');
+    });
+
     it('pluralizes the receipt photo count', () => {
       expect(messages.expenses.receiptPhotoCount(1)).toBe('1 photo');
       expect(messages.expenses.receiptPhotoCount(0)).toBe('0 photos');

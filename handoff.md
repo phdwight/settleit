@@ -116,7 +116,7 @@ AppState = { events: Event[]; activeEventId: string | null }
 - [`ScannerSettingsForm`](src/components/ScannerSettingsForm.tsx) shows a "Get your … API key" link under the key field that follows the selected provider (`API_KEY_URLS` in [`scannerSettings`](src/lib/scannerSettings.ts)) and opens in a new tab.
 - API keys and model preferences live in `localStorage` under `settleit_scanner_config` via [`scannerSettings`](src/lib/scannerSettings.ts) (subscribed via [`useScannerConfig`](src/hooks/useScannerConfig.ts)) — intentionally separate from `settleit_state` so keys are never included in exported event JSON.
 - Uploaded receipts are downscaled twice: `800px / 0.6` for `localStorage` storage and `1600px / 0.85` in memory for OCR/vision clarity.
-- **Camera and long receipts.** [`ExpenseForm`](src/components/ExpenseForm.tsx) has the regular file input (now `multiple`) plus a "Take photo" button wired to a hidden `<input capture="environment">`, which opens the camera on phones and falls back to the file picker elsewhere. Each upload is *added* as the next photo (up to `MAX_RECEIPT_PHOTOS` = 5 in [`receiptImages`](src/lib/receiptImages.ts)) and all photos are re-scanned together; an upload while the unreadable-receipt prompt is showing (or after **Recapture**) *replaces* them. The first photo is stored in `Expense.receiptImage` and the rest in `Expense.moreReceiptImages` (read both through `getReceiptImages`), so old data and old exports stay valid. `IReceiptScanner.scan` takes one image or a list; with several, the prompt adds `MULTI_PHOTO_PROMPT` (consecutive parts of one receipt, count overlapping lines once) and every provider request carries all images in order.
+- **Camera and long receipts.** [`ExpenseForm`](src/components/ExpenseForm.tsx) has the regular file input (now `multiple`) plus a "Take photo" button wired to a hidden `<input capture="environment">`, which opens the camera on phones and falls back to the file picker elsewhere. Each upload is *added* as the next photo (up to `MAX_RECEIPT_PHOTOS` = 5 in [`receiptImages`](src/lib/receiptImages.ts)) and all photos are re-scanned together; an upload while the unreadable-receipt prompt is showing (which is when **Recapture** is offered) *replaces* them, even at the five-photo limit. The first photo is stored in `Expense.receiptImage` and the rest in `Expense.moreReceiptImages` (read both through `getReceiptImages`), so old data and old exports stay valid. `IReceiptScanner.scan` takes one image or a list; with several, the prompt adds `MULTI_PHOTO_PROMPT` (consecutive parts of one receipt, count overlapping lines once) and every provider request carries all images in order. As a safety net, `mergeOverlapDuplicates` runs on multi-photo results: when items + tax exceed the printed total and dropping repeated lines (same name and price) makes them match it exactly, those repeats are removed and reported as `ParsedReceipt.mergedDuplicates` (shown in the scan status). It never merges without that proof, because a receipt can genuinely list the same item twice.
 - [`receiptValidation`](src/lib/receiptValidation.ts) enforces that items + tax equal the expense total, tax is non-negative, every non-zero item has at least one assignee, and percentages total 100%.
 - When no API key is configured, [`ExpenseForm`](src/components/ExpenseForm.tsx) shows an up-front notice explaining that a Google Gemini, OpenAI, or Anthropic API key is required for receipt upload and scanning. If a scan yields no readable data (`unreadableReceipt` or `invalidResponse`), the user must choose **Recapture**, **Delete image**, or **Retain image** (which keeps the image, switches to `itemized`, and enforces manually entered named items before saving).
 - [`participantGuards`](src/lib/participantGuards.ts) blocks removing anyone who paid an expense, exclusively owns a non-zero itemized line item, or holds 100% of a percentage split; removing a shared member renormalizes surviving percentage splits to 100% and recalculates shared itemized splits.
@@ -210,7 +210,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
-- `npm test` — Jest (currently 32 suites / 326 tests). Add `--coverage`
+- `npm test` — Jest (currently 33 suites / 339 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 
@@ -380,7 +380,7 @@ Every user-visible change must remain i18n-ready:
 - [ ] `handoff.md` / `README.md` updated if conventions or surface area
       changed.
 - [ ] No new top-level dependencies added without a clear justification.
-- [ ] Service worker `CACHE_NAME` bumped if the shell changed.
+- [ ] Service worker `CACHE_NAME` bumped if the shell changed (edit the version string in place; `test/public/sw.test.ts` fails if the file is emptied or the docs name another version).
 
 ---
 

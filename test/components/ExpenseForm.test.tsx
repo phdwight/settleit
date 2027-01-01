@@ -316,6 +316,64 @@ describe('ExpenseForm', () => {
       }
     });
 
+    it('tells the user when repeated lines from overlapping photos were merged', async () => {
+      const restoreImage = mockImageProcessing();
+      distinctImages();
+      saveScannerConfig({ provider: 'gemini', apiKey: 'k', model: '' });
+      const scanner = { scan: jest.fn().mockResolvedValue({ ...okScan, mergedDuplicates: 2 }) };
+      try {
+        const user = userEvent.setup();
+        localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+        render(
+          <AppProvider>
+            <ExpenseForm scanner={scanner} />
+          </AppProvider>
+        );
+        await user.upload(screen.getByLabelText('Receipt (optional)'), [photo('a.jpg'), photo('b.jpg')]);
+        expect(
+          await screen.findByText(/Found 1 item.*Merged 2 repeated lines from overlapping photos\./)
+        ).toBeInTheDocument();
+      } finally {
+        restoreImage();
+      }
+    });
+
+    it('still lets an unreadable five-photo receipt be recaptured, and a cancelled recapture does not affect later additions', async () => {
+      const restoreImage = mockImageProcessing();
+      distinctImages();
+      saveScannerConfig({ provider: 'gemini', apiKey: 'k', model: '' });
+      const scanner = { scan: jest.fn().mockRejectedValue(new ReceiptScanError('unreadableReceipt')) };
+      try {
+        const user = userEvent.setup();
+        localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+        render(
+          <AppProvider>
+            <ExpenseForm scanner={scanner} />
+          </AppProvider>
+        );
+        const fileInput = screen.getByLabelText('Receipt (optional)');
+        await user.upload(fileInput, ['a', 'b', 'c', 'd', 'e'].map(n => photo(`${n}.jpg`)));
+        expect(await screen.findByRole('button', { name: 'Recapture' })).toBeInTheDocument();
+        // At the limit, but a recapture replaces the photos, so the inputs stay usable.
+        expect(fileInput).toBeEnabled();
+
+        // Recapture, then cancel the chooser (no change event), then keep the images.
+        await user.click(screen.getByRole('button', { name: 'Recapture' }));
+        await user.click(screen.getByRole('button', { name: 'Retain image' }));
+        expect(fileInput).toBeDisabled();
+
+        await user.click(screen.getByRole('button', { name: 'Remove receipt photo 5 of 5' }));
+        await user.click(screen.getByRole('button', { name: 'Remove receipt photo 4 of 4' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Add another photo' })).toHaveFocus());
+
+        // A normal addition after the cancelled recapture must add, not replace.
+        await user.upload(fileInput, photo('f.jpg'));
+        expect(await screen.findByAltText('Receipt photo 4 of 4')).toBeInTheDocument();
+      } finally {
+        restoreImage();
+      }
+    });
+
     it('replaces the photos when recapturing an unreadable receipt', async () => {
       const restoreImage = mockImageProcessing();
       distinctImages();

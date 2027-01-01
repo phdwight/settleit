@@ -33,6 +33,8 @@ export interface ParsedReceipt {
   tax: number;
   total: number;
   currency?: string;
+  /** Lines removed because overlapping photos of one receipt repeated them. */
+  mergedDuplicates?: number;
 }
 
 export type VisionProvider = 'gemini' | 'openai' | 'anthropic';

@@ -95,7 +95,8 @@ works offline as an installable PWA.
   **Total Spent**.
 - **Receipt attachments** — take a photo with the camera ("Take photo") or pick
   one from the library. A long receipt can be captured as up to five photos,
-  top to bottom, which are scanned together as one receipt. Uploads are
+  top to bottom, which are scanned together as one receipt; a line repeated by
+  overlapping photos is merged into one item. Uploads are
   downscaled twice: `800px / 0.6` JPEG/data URL for `localStorage` storage and
   JSON export, and `1600px / 0.85` in memory for OCR/vision clarity.
 - **Export / import** — back up or share an event as a self-contained JSON file
@@ -580,13 +581,13 @@ Tests live under `test/` mirroring `src/` and run on Jest 30 + ts-jest with
 `jsdom` and `@testing-library/react`.
 
 ```bash
-npm test                 # run all 32 suites (326 tests) once
+npm test                 # run all 33 suites (339 tests) once
 npx jest --watch         # re-run affected tests on change
 npx jest AppProvider     # run a single suite by name
 npx jest --coverage      # full run with coverage report
 ```
 
-Current coverage (`npx jest --coverage`, 32 suites / 326 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
+Current coverage (`npx jest --coverage`, 33 suites / 339 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
 
 - **Overall:** ~90% statements / ~92% lines / ~84% branches / ~86% functions.
 - **Core domain (`src/lib/`):** ~95% statements / ~96% lines.

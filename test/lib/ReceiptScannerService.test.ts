@@ -1,6 +1,7 @@
 import {
   ReceiptScanError,
   ReceiptScannerService,
+  mergeOverlapDuplicates,
   normalizeParsedReceipt,
   parseDataUrl,
 } from '@/lib/ReceiptScannerService';
@@ -336,7 +337,7 @@ describe('ReceiptScannerService', () => {
   describe('scan (several photos of one long receipt)', () => {
     const SECOND_IMAGE = 'data:image/png;base64,d29ybGQ=';
     const receipt = { merchant: 'M', items: [{ name: 'A', amount: 1 }], tax: 0, total: 1, currency: '' };
-    const overlapNote = /consecutive photos of ONE long receipt/;
+    const overlapNote = /consecutive photos of ONE long receipt.*list it once, never twice/;
 
     it('sends every image plus the overlap instruction to Gemini', async () => {
       const fetchMock = jest.fn().mockResolvedValue(
@@ -398,6 +399,97 @@ describe('ReceiptScannerService', () => {
         service.scan([], { provider: 'openai', apiKey: 'k', model: 'm' })
       ).rejects.toMatchObject({ code: 'invalidImage' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('mergeOverlapDuplicates', () => {
+    const item = (name: string, amount: number) => ({ name, amount });
+
+    it('drops the repeated line when that makes items + tax equal the printed total', () => {
+      const result = mergeOverlapDuplicates({
+        items: [item('Rice', 30), item('Eggs', 12), item('Eggs', 12), item('Milk', 8)],
+        tax: 5,
+        total: 55,
+      });
+      expect(result.items).toEqual([item('Rice', 30), item('Eggs', 12), item('Milk', 8)]);
+      expect(result.tax).toBe(5);
+      expect(result.mergedDuplicates).toBe(1);
+    });
+
+    it('matches names regardless of case and spacing, and can drop several repeats', () => {
+      const result = mergeOverlapDuplicates({
+        items: [item('Rice', 30), item('Eggs', 12), item(' eggs ', 12), item('RICE', 30), item('Tea', 3)],
+        tax: 0,
+        total: 45,
+      });
+      expect(result.items).toEqual([item('Rice', 30), item('Eggs', 12), item('Tea', 3)]);
+      expect(result.mergedDuplicates).toBe(2);
+    });
+
+    it('keeps genuine identical lines when the items already match the total', () => {
+      const receipt = { items: [item('Coffee', 3.5), item('Coffee', 3.5)], tax: 0, total: 7 };
+      expect(mergeOverlapDuplicates(receipt)).toBe(receipt);
+    });
+
+    it('removes only as many repeats as the total proves', () => {
+      // Three coffees listed, the printed total covers two: one was an overlap.
+      const result = mergeOverlapDuplicates({
+        items: [item('Coffee', 3.5), item('Coffee', 3.5), item('Coffee', 3.5)],
+        tax: 0,
+        total: 7,
+      });
+      expect(result.items).toHaveLength(2);
+      expect(result.mergedDuplicates).toBe(1);
+    });
+
+    it('leaves the receipt alone when no set of repeats explains the excess', () => {
+      const overByOther = { items: [item('A', 10), item('A', 10), item('B', 5)], tax: 0, total: 22 };
+      expect(mergeOverlapDuplicates(overByOther)).toBe(overByOther);
+      const noRepeats = { items: [item('A', 10), item('B', 5)], tax: 0, total: 12 };
+      expect(mergeOverlapDuplicates(noRepeats)).toBe(noRepeats);
+      const sameNameOtherPrice = { items: [item('A', 10), item('A', 9)], tax: 0, total: 10 };
+      expect(mergeOverlapDuplicates(sameNameOtherPrice)).toBe(sameNameOtherPrice);
+      const noTotal = { items: [item('A', 10), item('A', 10)], tax: 0, total: 0 };
+      expect(mergeOverlapDuplicates(noTotal)).toBe(noTotal);
+    });
+
+    it('handles tax that is already inside the prices', () => {
+      // Items alone should equal the total; the reported tax is informational.
+      const result = mergeOverlapDuplicates({
+        items: [item('Rice', 30), item('Eggs', 12), item('Eggs', 12)],
+        tax: 4.5,
+        total: 42,
+      });
+      expect(result.items).toEqual([item('Rice', 30), item('Eggs', 12)]);
+      expect(result.tax).toBe(0);
+      expect(result.mergedDuplicates).toBe(1);
+    });
+
+    it('catches a repeat hidden by tax charged on top', () => {
+      // 100 of items (one 10 repeated) + 15 tax vs a printed total of 105.
+      const result = mergeOverlapDuplicates({
+        items: [item('A', 80), item('B', 10), item('B', 10)],
+        tax: 15,
+        total: 105,
+      });
+      expect(result.items).toEqual([item('A', 80), item('B', 10)]);
+      expect(result.tax).toBe(15);
+    });
+
+    it('is applied to multi-photo scans but never to a single photo', async () => {
+      const dup = { merchant: 'M', items: [item('Eggs', 12), item('Eggs', 12)], tax: 0, total: 12, currency: '' };
+      const reply = () => mockResponse(200, { choices: [{ message: { content: JSON.stringify(dup) } }] });
+      const config = { provider: 'openai' as const, apiKey: 'k', model: 'm' };
+
+      const multi = new ReceiptScannerService(jest.fn().mockResolvedValue(reply()) as unknown as typeof fetch);
+      const merged = await multi.scan([SAMPLE_IMAGE, SAMPLE_IMAGE], config);
+      expect(merged.items).toEqual([item('Eggs', 12)]);
+      expect(merged.mergedDuplicates).toBe(1);
+
+      const single = new ReceiptScannerService(jest.fn().mockResolvedValue(reply()) as unknown as typeof fetch);
+      const untouched = await single.scan(SAMPLE_IMAGE, config);
+      expect(untouched.items).toHaveLength(2);
+      expect(untouched.mergedDuplicates).toBeUndefined();
     });
   });
 

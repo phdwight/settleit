@@ -173,8 +173,7 @@ export function ExpenseForm({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
-  // Set by "Recapture": the next upload replaces the photos instead of adding to them.
-  const replacePhotosRef = useRef(false);
+  const cameraButtonRef = useRef<HTMLButtonElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const uploadSeqRef = useRef(0);
   const mountedRef = useRef(true);
@@ -297,12 +296,15 @@ export function ExpenseForm({
         setSplitType('itemized');
       }
 
+      const summary = messages.receipt.scannedSummary(
+        parsed.items.length,
+        formatAmount(parsed.tax, scanCurrency),
+        formatAmount(parsed.total > 0 ? parsed.total : totalAmount, scanCurrency)
+      );
       setScanStatus(
-        messages.receipt.scannedSummary(
-          parsed.items.length,
-          formatAmount(parsed.tax, scanCurrency),
-          formatAmount(parsed.total > 0 ? parsed.total : totalAmount, scanCurrency)
-        )
+        parsed.mergedDuplicates
+          ? `${summary} ${messages.receipt.mergedDuplicates(parsed.mergedDuplicates)}`
+          : summary
       );
     } catch (err) {
       if (!mountedRef.current || abortRef.current !== controller) return;
@@ -347,11 +349,13 @@ export function ExpenseForm({
   const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
-    // A new photo replaces the old ones when the user is recapturing an
-    // unreadable receipt; otherwise it is added as the next part of the receipt.
-    const replace = replacePhotosRef.current || unreadableState === 'prompt';
-    replacePhotosRef.current = false;
-    const seq = ++uploadSeqRef.current;
+    // A new photo replaces the old ones while the unreadable-receipt prompt is
+    // showing (that is what "Recapture" means); otherwise it is added as the
+    // next part of the receipt. Only a replacement invalidates uploads that are
+    // still being processed, so two quick additions both land.
+    const replace = unreadableState === 'prompt';
+    if (replace) uploadSeqRef.current += 1;
+    const seq = uploadSeqRef.current;
     const prevController = abortRef.current;
     abortRef.current = null;
     prevController?.abort();
@@ -400,7 +404,6 @@ export function ExpenseForm({
 
   const handleRemoveReceipt = () => {
     uploadSeqRef.current += 1;
-    replacePhotosRef.current = false;
     const prevController = abortRef.current;
     abortRef.current = null;
     prevController?.abort();
@@ -418,11 +421,15 @@ export function ExpenseForm({
 
   /** Removes one photo of several; the entered items stay until the user re-scans. */
   const handleRemovePhoto = (index: number) => {
+    // The last thumbnail's remove button disappears with it; once the list has
+    // re-rendered (the button may be disabled until then), keep keyboard focus nearby.
+    if (index >= photos.length - 1) {
+      setTimeout(() => cameraButtonRef.current?.focus());
+    }
     if (photos.length <= 1) {
       handleRemoveReceipt();
       return;
     }
-    uploadSeqRef.current += 1;
     const prevController = abortRef.current;
     abortRef.current = null;
     prevController?.abort();
@@ -430,12 +437,11 @@ export function ExpenseForm({
     setScanStatus('');
     setScanError('');
     setError('');
-    updatePhotos(photos.filter((_, i) => i !== index));
+    updatePhotos(photosRef.current.filter((_, i) => i !== index));
   };
 
   const handleRecaptureReceipt = () => {
     if (fileInputRef.current) {
-      replacePhotosRef.current = true;
       fileInputRef.current.value = '';
       fileInputRef.current.click();
     }
@@ -730,6 +736,9 @@ export function ExpenseForm({
   const scanImages = photos.map(photo => photo.scan ?? photo.stored);
   const hasPhotos = photos.length > 0;
   const atPhotoLimit = photos.length >= MAX_RECEIPT_PHOTOS;
+  // At the limit no more photos can be added, but a recapture (which replaces
+  // them) must still be possible.
+  const photoInputsDisabled = atPhotoLimit && unreadableState !== 'prompt';
   const hasReceiptNotice =
     !scannerConfig && (!receiptImage || (!scanning && unreadableState !== 'prompt'));
   const showsReceiptDiff =
@@ -766,7 +775,7 @@ export function ExpenseForm({
           type="file"
           accept="image/*"
           multiple
-          disabled={atPhotoLimit}
+          disabled={photoInputsDisabled}
           onChange={handleReceiptChange}
           aria-describedby={hasReceiptNotice ? receiptNoticeId : undefined}
           className="input text-sm"
@@ -784,10 +793,11 @@ export function ExpenseForm({
         />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
+            ref={cameraButtonRef}
             type="button"
             onClick={() => cameraInputRef.current?.click()}
             className="btn btn-ghost btn-sm"
-            disabled={atPhotoLimit}
+            disabled={photoInputsDisabled}
           >
             <CameraIcon className="w-3.5 h-3.5" />
             <span>

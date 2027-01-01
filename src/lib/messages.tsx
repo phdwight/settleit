@@ -207,6 +207,8 @@ export const messages = {
     scanCanceled: 'Receipt scan canceled.',
     scannedSummary: (itemCount: number, tax: string, total: string) =>
       `Found ${itemCount} ${plural(itemCount, 'item')}, tax ${tax}, total ${total}. Review and assign items below.`,
+    mergedDuplicates: (count: number) =>
+      `Merged ${count} repeated ${plural(count, 'line')} from overlapping photos.`,
     unreadableNotice:
       'No data could be extracted from this receipt. The image may be blurry, cut off, or unreadable. Choose what to do with it:',
     recaptureButton: 'Recapture',

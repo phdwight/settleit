@@ -37,7 +37,7 @@ export const RECEIPT_EXTRACTION_PROMPT = [
 
 /** Added to the prompt when one long receipt arrives as several photos. */
 export const MULTI_PHOTO_PROMPT =
-  'The images are consecutive photos of ONE long receipt, in order from top to bottom. Treat them as a single receipt. Neighbouring photos may overlap: if the same printed line appears in two photos, include it only once.';
+  'The images are consecutive photos of ONE long receipt, in order from top to bottom. Treat them as a single receipt. Neighbouring photos overlap: the last lines of one photo are usually repeated at the top of the next. A printed line that appears in two photos is ONE item - list it once, never twice. Keep two entries only when the receipt itself prints the same item on two separate lines. Before answering, check that the items plus tax add up to the printed grand total; if they add up to more, you have most likely counted an overlapping line twice - remove the repeat.';
 
 function buildPrompt(imageCount: number): string {
   return imageCount > 1
@@ -150,6 +150,70 @@ const RECEIPT_JSON_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Finds which of `amounts` (in cents) to drop so the dropped ones sum to exactly `target`. */
+function pickToRemove(amounts: number[], target: number): number[] | null {
+  const picked: number[] = [];
+  let steps = 0;
+  const search = (start: number, remaining: number): boolean => {
+    if (remaining === 0) return true;
+    if (++steps > 20000) return false;
+    for (let i = start; i < amounts.length; i++) {
+      if (amounts[i] > remaining) continue;
+      picked.push(i);
+      if (search(i + 1, remaining - amounts[i])) return true;
+      picked.pop();
+    }
+    return false;
+  };
+  return search(0, target) ? picked : null;
+}
+
+/**
+ * Safety net for a receipt photographed in several overlapping shots: when
+ * the items add up to more than the printed total and dropping repeated lines
+ * (same name and price) makes them match it exactly, those repeats are the
+ * overlap and are merged away. Without that proof nothing is removed, because
+ * a receipt can genuinely list the same item twice.
+ */
+export function mergeOverlapDuplicates(receipt: ParsedReceipt): ParsedReceipt {
+  const toCents = (value: number) => Math.round(value * 100);
+  const totalCents = toCents(receipt.total);
+  const itemsCents = receipt.items.reduce((sum, item) => sum + toCents(item.amount), 0);
+  const taxCents = toCents(receipt.tax);
+  if (totalCents <= 0 || itemsCents + taxCents <= totalCents) return receipt;
+
+  // Every copy of a line after its first occurrence is a candidate repeat.
+  const seen = new Set<string>();
+  const repeats: number[] = [];
+  receipt.items.forEach((item, index) => {
+    const cents = toCents(item.amount);
+    if (cents <= 0) return;
+    const key = `${item.name.trim().toLowerCase()}|${cents}`;
+    if (seen.has(key)) repeats.push(index);
+    else seen.add(key);
+  });
+  if (repeats.length === 0) return receipt;
+
+  const repeatCents = repeats.map(index => toCents(receipt.items[index].amount));
+  // First assume tax is charged on top of the items; failing that, that the
+  // prices already include it (the items alone should then equal the total).
+  let tax = receipt.tax;
+  let picked = pickToRemove(repeatCents, itemsCents + taxCents - totalCents);
+  if (!picked && taxCents > 0 && itemsCents > totalCents) {
+    picked = pickToRemove(repeatCents, itemsCents - totalCents);
+    if (picked) tax = 0;
+  }
+  if (!picked) return receipt;
+
+  const removed = new Set(picked.map(i => repeats[i]));
+  return {
+    ...receipt,
+    items: receipt.items.filter((_, index) => !removed.has(index)),
+    tax,
+    mergedDuplicates: removed.size,
+  };
+}
+
 function classifyHttpError(status: number, bodyText: string): ReceiptScanError {
   let detail = '';
   let hasApiKeyInvalidReason = false;
@@ -227,7 +291,8 @@ export class ReceiptScannerService implements IReceiptScanner {
       } else {
         rawText = await this.callOpenAI(imageDataUrls, apiKey, model, signal);
       }
-      return normalizeParsedReceipt(parseJsonText(rawText));
+      const receipt = normalizeParsedReceipt(parseJsonText(rawText));
+      return imageDataUrls.length > 1 ? mergeOverlapDuplicates(receipt) : receipt;
     } catch (err) {
       if (err instanceof ReceiptScanError) throw err;
       if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
