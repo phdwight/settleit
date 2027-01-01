@@ -85,7 +85,7 @@ export function ParticipantManager() {
               <li key={p.id} className="participant-chip">
                 <span className="participant-avatar">{p.name.charAt(0).toUpperCase()}</span>
                 <span className="flex-1 min-w-0">
-                  <span className="block font-medium">{p.name}</span>
+                  <span className="block font-medium [overflow-wrap:anywhere]">{p.name}</span>
                   {blockReason && (
                     <span className="block text-xs text-[var(--text-secondary)]">
                       {BLOCK_MESSAGES[blockReason].tooltip}

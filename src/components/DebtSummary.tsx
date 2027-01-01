@@ -194,7 +194,7 @@ export function DebtSummary() {
                       <span className="debt-name to">{getName(p.to)}</span>
                       <span className="debt-amount font-mono">{formattedPayment}</span>
                       {p.note && (
-                        <span className="w-full text-xs text-[var(--muted)]">{p.note}</span>
+                        <span className="w-full text-xs text-[var(--muted)] [overflow-wrap:anywhere]">{p.note}</span>
                       )}
                     </div>
                     <div className="debt-actions">

@@ -12,7 +12,7 @@
   --border: #e2e8f0;
   --text: #0f172a;
   --text-secondary: #475569;
-  --muted: #64748b;
+  --muted: #5b6b82;
   --primary: #c0392b;
   --primary-hover: #a93226;
   --primary-text: #ffffff;
@@ -34,16 +34,16 @@
   --surface-elevated: #334155;
   --border: #334155;
   --text: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --muted: #8593a8;
-  --primary: #e05549;
-  --primary-hover: #c0392b;
-  --primary-text: #ffffff;
-  --accent: #f1685c;
+  --text-secondary: #cbd5e1;
+  --muted: #a8b3c4;
+  --primary: #f1685c;
+  --primary-hover: #e05549;
+  --primary-text: #0f172a;
+  --accent: #f58b82;
   --success: #34d399;
   --success-text: #34d399;
   --danger: #f87171;
-  --danger-text: #f87171;
+  --danger-text: #fca5a5;
   --danger-hover-bg: rgba(248, 113, 113, 0.14);
   --totals-bar-bg: linear-gradient(135deg, rgba(224, 85, 73, 0.1), rgba(241, 104, 92, 0.1));
   --shadow: 0 1px 3px rgba(0,0,0,0.4), 0 1px 2px rgba(0,0,0,0.3);
@@ -331,6 +331,8 @@ body {
   border: 1px solid var(--border);
   background-color: var(--surface-elevated);
   color: var(--text-secondary);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .participant-toggle.active {
@@ -399,6 +401,9 @@ body {
   border-radius: 9999px;
   font-size: 0.6875rem;
   color: var(--text-secondary);
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* =========================================
@@ -442,6 +447,7 @@ body {
   gap: 0.5rem;
   min-width: 0;
   flex: 1 1 auto;
+  flex-wrap: wrap;
 }
 
 .debt-actions {

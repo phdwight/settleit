@@ -182,6 +182,37 @@ describe('ExpenseForm', () => {
     }
   });
 
+  it('assigns an added discount only to people who already have items, so the expense can be saved', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), 'Pizza');
+    await user.type(screen.getByLabelText('Total Amount'), '25');
+    await user.click(
+      within(screen.getByRole('group', { name: 'Paid By' })).getByRole('button', { name: 'Alice' })
+    );
+    await user.click(screen.getByRole('button', { name: 'By item' }));
+    await user.click(screen.getByRole('button', { name: 'Add item' }));
+    await user.type(screen.getByLabelText('Item 1 name'), 'Pizza');
+    await user.type(screen.getByLabelText('Item 1 price'), '30');
+    const firstItem = screen.getByLabelText('Item 1 name').closest('li')!;
+    await user.click(within(firstItem).getByRole('button', { name: 'Alice' }));
+    await user.click(within(firstItem).getByRole('button', { name: 'Bob' }));
+
+    await user.click(screen.getByRole('button', { name: /Add .*5\.00 discount/ }));
+    const discount = screen.getByLabelText('Item 2 name').closest('li')!;
+    expect(within(discount).getByRole('button', { name: 'Alice' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(discount).getByRole('button', { name: 'Bob' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(discount).getByRole('button', { name: 'Carol' })).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    expect(getStoredExpenses()[0].splits).toEqual([
+      { userId: 'u1', amount: 12.5 },
+      { userId: 'u2', amount: 12.5 },
+    ]);
+  });
+
   it('opens a legacy single-payer expense for editing without crashing', () => {
     const legacy = {
       id: 'old-1',

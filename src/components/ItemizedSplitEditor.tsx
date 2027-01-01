@@ -136,13 +136,19 @@ export function ItemizedSplitEditor({
   };
 
   const handleAddDiffAsItem = (label: string) => {
+    // A discount given to someone with no items would make their share
+    // negative, so it goes to the people who already have items.
+    const assignees =
+      validation.difference < 0 && validation.includedParticipantIds.length > 0
+        ? validation.includedParticipantIds
+        : participantIds;
     onItemsChange([
       ...items,
       {
         id: generateId(),
         name: label,
         amount: validation.difference,
-        assignedTo: [...participantIds],
+        assignedTo: [...assignees],
       },
     ]);
   };
