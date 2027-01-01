@@ -173,7 +173,7 @@ describe('messages', () => {
       expect(messages.participants.removeBlockedExclusiveItemHint).toContain('receipt items');
       expect(messages.participants.removeBlockedSolePercentageHint).toContain('percentage');
       expect(messages.pwa.installButton).toBe('Install');
-      expect(messages.scanner.apiKeyRequiredNotice).toContain('OpenAI or Google Gemini API key');
+      expect(messages.scanner.apiKeyRequiredNotice).toContain('Google Gemini, OpenAI, or Anthropic API key');
       expect(messages.scanner.errors.unreadableReceipt).toContain('No data could be extracted');
       expect(messages.receipt.unreadableNotice).toContain('No data could be extracted');
       expect(messages.receipt.recaptureButton).toBe('Recapture');

@@ -16,7 +16,7 @@ interface ScannerSettingsFormProps {
   compact?: boolean;
 }
 
-const PROVIDERS: VisionProvider[] = ['gemini', 'openai'];
+const PROVIDERS: VisionProvider[] = ['gemini', 'openai', 'anthropic'];
 
 export function ScannerSettingsForm({
   onSaved,

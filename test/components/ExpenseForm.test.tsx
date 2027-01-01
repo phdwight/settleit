@@ -423,7 +423,7 @@ describe('ExpenseForm', () => {
       const file = new File(['receipt'], 'cafe.jpg', { type: 'image/jpeg' });
       await user.upload(fileInput, file);
 
-      expect(await screen.findByText(/Enter your OpenAI or Google Gemini API key/)).toBeInTheDocument();
+      expect(await screen.findByText(/Enter your Google Gemini, OpenAI, or Anthropic API key/)).toBeInTheDocument();
       expect(container.querySelectorAll('form form')).toHaveLength(0);
 
       await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
@@ -594,13 +594,13 @@ describe('ExpenseForm', () => {
     }
   });
 
-  it('informs the user before upload that an OpenAI or Google Gemini API key is required and hides notice after saving', async () => {
+  it('informs the user before upload that a Google Gemini, OpenAI, or Anthropic API key is required and hides notice after saving', async () => {
     const user = userEvent.setup();
     renderWithApp();
 
     const receiptInput = screen.getByLabelText('Receipt (optional)');
     const notice = screen.getByText(
-      /To use receipt upload and automatic scanning, enter your OpenAI or Google Gemini API key/
+      /To use receipt upload and automatic scanning, enter your Google Gemini, OpenAI, or Anthropic API key/
     );
     expect(notice).toBeInTheDocument();
     expect(receiptInput).toHaveAttribute('aria-describedby', notice.id);

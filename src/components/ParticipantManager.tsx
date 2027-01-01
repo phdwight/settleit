@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
 import { UserPlusIcon, XMarkIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -27,7 +27,12 @@ export function ParticipantManager() {
   const [name, setName] = useState('');
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
 
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
   const handleAdd = () => {
+    // Keep the cursor in the name field (tapping Add would otherwise move
+    // focus to the button) so several people can be added in a row.
+    nameInputRef.current?.focus();
     const trimmed = name.trim();
     if (!trimmed) return;
     addParticipant(trimmed);
@@ -56,6 +61,7 @@ export function ParticipantManager() {
       </h2>
       <div className="flex gap-2 mb-4">
         <input
+          ref={nameInputRef}
           type="text"
           value={name}
           onChange={e => setName(e.target.value)}

@@ -35,7 +35,7 @@ export interface ParsedReceipt {
   currency?: string;
 }
 
-export type VisionProvider = 'gemini' | 'openai';
+export type VisionProvider = 'gemini' | 'openai' | 'anthropic';
 
 export interface ReceiptScannerConfig {
   provider: VisionProvider;

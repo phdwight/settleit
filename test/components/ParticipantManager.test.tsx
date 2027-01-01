@@ -87,6 +87,21 @@ describe('ParticipantManager', () => {
     ]);
   });
 
+  it('keeps focus in the name field after adding with the button or Enter', async () => {
+    const user = userEvent.setup();
+    render(<AppProvider><ParticipantManager /></AppProvider>);
+    const input = screen.getByLabelText('Participant name');
+
+    await user.type(input, 'Dave');
+    await user.click(screen.getByRole('button', { name: 'Add participant' }));
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('');
+
+    await user.keyboard('Erin{Enter}');
+    expect(input).toHaveFocus();
+    expect(storedEvent().participants.map(p => p.name)).toEqual(['Alice', 'Bob', 'Carol', 'Dave', 'Erin']);
+  });
+
   it('warns when a change cannot be written to storage and clears once saving works again', async () => {
     const user = userEvent.setup();
     render(
