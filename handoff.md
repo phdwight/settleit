@@ -153,7 +153,7 @@ expense), [`DebtSummary`](src/components/DebtSummary.tsx) (reset event,
 delete payment) and [`MoreMenu`](src/components/MoreMenu.tsx) (clear all
 data). Removing a participant is blocked up front by `participantGuards`;
 otherwise the dialog shows how many expenses will be rewritten and how many
-recorded payments will be deleted. Accessibility: `role="dialog"`, `aria-modal`, autofocus, Escape
+recorded payments will be deleted. Accessibility: `role="dialog"`, `aria-modal`, focus moves to the confirm button, Tab stays on the two buttons, focus returns to the opener, Escape
 closes, click-outside closes.
 
 ### Internationalization-ready strings
@@ -207,7 +207,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
-- `npm test` — Jest (currently 29 suites / 293 tests). Add `--coverage`
+- `npm test` — Jest (currently 30 suites / 296 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 

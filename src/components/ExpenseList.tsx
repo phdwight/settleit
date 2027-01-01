@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
 import { TrashIcon, PencilIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -15,6 +15,11 @@ interface ExpenseListProps {
 export function ExpenseList({ onEdit }: ExpenseListProps) {
   const { expenses, participants, removeExpense } = useApp();
   const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
+  const receiptOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const closeReceipt = () => {
+    setViewingReceipt(null);
+    receiptOpenerRef.current?.focus();
+  };
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
 
   const getName = (id: string) =>
@@ -154,7 +159,7 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                 );
               })()}
               {expense.receiptImage && (
-                <button type="button" className="mt-2 receipt-thumb" onClick={() => setViewingReceipt(expense.receiptImage!)}>
+                <button type="button" className="mt-2 receipt-thumb" onClick={e => { receiptOpenerRef.current = e.currentTarget; setViewingReceipt(expense.receiptImage!); }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={expense.receiptImage} alt={messages.expenses.receiptAlt} className="receipt-thumb-img" />
                   <span className="text-xs text-[var(--muted)]">{messages.expenses.viewReceipt}</span>
@@ -168,8 +173,8 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
         <button
           type="button"
           className="receipt-overlay"
-          onClick={() => setViewingReceipt(null)}
-          onKeyDown={e => e.key === 'Escape' && setViewingReceipt(null)}
+          onClick={closeReceipt}
+          onKeyDown={e => e.key === 'Escape' && closeReceipt()}
           aria-label={messages.expenses.closeReceiptAria}
           autoFocus
         >

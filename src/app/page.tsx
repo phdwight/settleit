@@ -21,6 +21,16 @@ export default function Home() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
 
+  // Close any open sheet when the active event changes underneath it (for
+  // example when another tab deletes the event), so a stale form never lingers.
+  const activeEventId = activeEvent?.id ?? null;
+  const [trackedEventId, setTrackedEventId] = useState(activeEventId);
+  if (trackedEventId !== activeEventId) {
+    setTrackedEventId(activeEventId);
+    setSheetOpen(false);
+    setEditingExpense(null);
+  }
+
   // No active event: show the events list. The FAB creates a new event.
   if (!activeEvent) {
     return (

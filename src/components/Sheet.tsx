@@ -18,11 +18,13 @@ export function Sheet({ open, title, onClose, children }: SheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
 
   // Move focus into the sheet when it opens and hand it back on close.
+  // Content marks its preferred field with `data-autofocus` rather than React's
+  // `autoFocus`, which would steal focus before the opener can be recorded.
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     const sheet = sheetRef.current;
-    if (sheet && !sheet.contains(document.activeElement)) sheet.focus();
+    (sheet?.querySelector<HTMLElement>('[data-autofocus]') ?? sheet)?.focus();
     return () => previous?.focus?.();
   }, [open]);
 

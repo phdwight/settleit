@@ -576,13 +576,13 @@ Tests live under `test/` mirroring `src/` and run on Jest 30 + ts-jest with
 `jsdom` and `@testing-library/react`.
 
 ```bash
-npm test                 # run all 29 suites (293 tests) once
+npm test                 # run all 30 suites (296 tests) once
 npx jest --watch         # re-run affected tests on change
 npx jest AppProvider     # run a single suite by name
 npx jest --coverage      # full run with coverage report
 ```
 
-Current coverage (`npx jest --coverage`, 29 suites / 293 tests; only files imported by a test are counted, so untested files such as `BottomNav`, `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext`, `app/page.tsx` and `app/layout.tsx` are not in these figures):
+Current coverage (`npx jest --coverage`, 30 suites / 296 tests; only files imported by a test are counted, so untested files such as `BottomNav`, `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext`, `app/page.tsx` and `app/layout.tsx` are not in these figures):
 
 - **Overall:** ~89.0% statements / ~90.9% lines / ~83.1% branches / ~85.0% functions.
 - **Core domain (`src/lib/`):** ~94.6% statements / ~96.0% lines (`DebtSimplifier`, `SplitCalculator`, `currency`, `generateId`, `money`, and `receiptValidation` at 100% statements).

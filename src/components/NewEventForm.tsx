@@ -52,7 +52,7 @@ export function NewEventForm({ onSubmitted }: NewEventFormProps) {
           placeholder={messages.events.namePlaceholder}
           className="input"
           maxLength={80}
-          autoFocus
+          data-autofocus
         />
       </div>
       <CurrencySelect

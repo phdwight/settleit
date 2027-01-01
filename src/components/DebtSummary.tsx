@@ -350,7 +350,7 @@ export function DebtSummary() {
                 }}
                 className="input"
                 aria-invalid={payError ? 'true' : undefined}
-                autoFocus
+                data-autofocus
               />
               {payError && (
                 <p role="alert" className="text-xs text-[var(--danger-text)]">{payError}</p>
