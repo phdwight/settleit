@@ -138,8 +138,8 @@ change hands to settle it?"
    any preset or custom 3-letter ISO currency) and add its **participants**.
 2. **Log expenses** with a currency, one or more payers, and one of four split
    modes (`equal`, `itemized`, `manual`, or `percentage`), optionally uploading
-   a receipt to extract merchant, items, tax, total, and currency via Gemini or
-   OpenAI.
+   a receipt to extract merchant, items, tax, total, and currency via Gemini,
+   OpenAI or Anthropic.
 3. The app groups expenses and recorded settlements by currency (without
    cross-currency summing or conversion), computes each participant's **net
    balance** (paid − owed + settlements sent − settlements received), and runs
