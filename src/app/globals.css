@@ -553,6 +553,14 @@ body {
   color: var(--primary-text);
 }
 
+/* On the primary-coloured banner the primary button is inverted to stay visible. */
+.install-banner .btn-primary,
+.install-banner .btn-primary:hover {
+  background-color: var(--primary-text);
+  border-color: var(--primary-text);
+  color: var(--primary);
+}
+
 .font-mono { font-family: 'JetBrains Mono', monospace; }
 
 /* =========================================

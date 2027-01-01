@@ -532,7 +532,7 @@ src/
       ItemizedSplitStrategy.ts
       ManualSplitStrategy.ts
       PercentageSplitStrategy.ts
-test/                       28 Jest test suites mirroring src/
+test/                       Jest test suites mirroring src/
 ```
 
 ## Confirmations for destructive actions
@@ -584,7 +584,7 @@ npx jest --coverage      # full run with coverage report
 
 Current coverage (`npx jest --coverage`, 31 suites / 307 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
 
-- **Overall:** ~90% statements / ~92% lines / ~84% branches / ~85% functions.
+- **Overall:** ~90% statements / ~92% lines / ~84% branches / ~86% functions.
 - **Core domain (`src/lib/`):** ~95% statements / ~96% lines.
 - **Split strategies (`src/lib/strategies/`):** ~99% statements / 100% lines.
 - **State (`src/contexts/`):** ~99% statements / ~99% lines.
