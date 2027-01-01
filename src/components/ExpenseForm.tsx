@@ -349,11 +349,12 @@ export function ExpenseForm({
   const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
-    // A new photo replaces the old ones while the unreadable-receipt prompt is
-    // showing (that is what "Recapture" means); otherwise it is added as the
-    // next part of the receipt. Only a replacement invalidates uploads that are
-    // still being processed, so two quick additions both land.
-    const replace = unreadableState === 'prompt';
+    // A new photo normally becomes the next part of the receipt. The one
+    // exception is retaking a single unreadable photo, which replaces it; with
+    // several photos the user removes the unclear one and adds it again.
+    // Only a replacement invalidates uploads that are still being processed,
+    // so two quick additions both land.
+    const replace = unreadableState === 'prompt' && photosRef.current.length <= 1;
     if (replace) uploadSeqRef.current += 1;
     const seq = uploadSeqRef.current;
     const prevController = abortRef.current;
@@ -736,9 +737,8 @@ export function ExpenseForm({
   const scanImages = photos.map(photo => photo.scan ?? photo.stored);
   const hasPhotos = photos.length > 0;
   const atPhotoLimit = photos.length >= MAX_RECEIPT_PHOTOS;
-  // At the limit no more photos can be added, but a recapture (which replaces
-  // them) must still be possible.
-  const photoInputsDisabled = atPhotoLimit && unreadableState !== 'prompt';
+  // While a single unreadable photo awaits a decision, the next photo replaces it.
+  const retakesPhoto = unreadableState === 'prompt' && photos.length === 1;
   const hasReceiptNotice =
     !scannerConfig && (!receiptImage || (!scanning && unreadableState !== 'prompt'));
   const showsReceiptDiff =
@@ -775,7 +775,7 @@ export function ExpenseForm({
           type="file"
           accept="image/*"
           multiple
-          disabled={photoInputsDisabled}
+          disabled={atPhotoLimit}
           onChange={handleReceiptChange}
           aria-describedby={hasReceiptNotice ? receiptNoticeId : undefined}
           className="input text-sm"
@@ -797,17 +797,23 @@ export function ExpenseForm({
             type="button"
             onClick={() => cameraInputRef.current?.click()}
             className="btn btn-ghost btn-sm"
-            disabled={photoInputsDisabled}
+            disabled={atPhotoLimit}
           >
             <CameraIcon className="w-3.5 h-3.5" />
             <span>
-              {hasPhotos ? messages.receipt.addPhotoButton : messages.receipt.takePhotoButton}
+              {retakesPhoto
+                ? messages.receipt.retakePhotoButton
+                : hasPhotos
+                  ? messages.receipt.addPhotoButton
+                  : messages.receipt.takePhotoButton}
             </span>
           </button>
           <p className="text-xs text-[var(--muted)] flex-1 min-w-[12rem]">
-            {atPhotoLimit
-              ? messages.receipt.photoLimitReached(MAX_RECEIPT_PHOTOS)
-              : messages.receipt.multiPhotoHint(MAX_RECEIPT_PHOTOS)}
+            {retakesPhoto
+              ? messages.receipt.retakeHint
+              : atPhotoLimit
+                ? messages.receipt.photoLimitReached(MAX_RECEIPT_PHOTOS)
+                : messages.receipt.multiPhotoHint(MAX_RECEIPT_PHOTOS)}
           </p>
         </div>
 
@@ -886,14 +892,21 @@ export function ExpenseForm({
                   <p className="text-xs text-[var(--text)]">
                     {messages.receipt.unreadableNotice}
                   </p>
+                  {photos.length > 1 && (
+                    <p className="text-xs text-[var(--text)]">
+                      {messages.receipt.unreadableMultiHint}
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleRecaptureReceipt}
-                      className="btn btn-primary btn-sm"
-                    >
-                      {messages.receipt.recaptureButton}
-                    </button>
+                    {photos.length <= 1 && (
+                      <button
+                        type="button"
+                        onClick={handleRecaptureReceipt}
+                        className="btn btn-primary btn-sm"
+                      >
+                        {messages.receipt.recaptureButton}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleRemoveReceipt}

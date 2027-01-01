@@ -476,6 +476,44 @@ describe('ReceiptScannerService', () => {
       expect(result.tax).toBe(15);
     });
 
+    it('leaves the receipt alone when more than one set of repeats would explain the excess', () => {
+      // Either Cola or Fries could be the overlap; guessing would mis-assign items.
+      const ambiguous = {
+        items: [item('Cola', 5), item('Cola', 5), item('Burger', 10), item('Fries', 5), item('Fries', 5)],
+        tax: 0,
+        total: 25,
+      };
+      expect(mergeOverlapDuplicates(ambiguous)).toBe(ambiguous);
+      // Tax-on-top (drop A and B) and tax-inclusive (drop A) both fit.
+      const twoReadings = {
+        items: [item('A', 10), item('A', 10), item('B', 2), item('B', 2)],
+        tax: 2,
+        total: 14,
+      };
+      expect(mergeOverlapDuplicates(twoReadings)).toBe(twoReadings);
+    });
+
+    it('merges a repeated discount line together with the item it overlaps with', () => {
+      const result = mergeOverlapDuplicates({
+        items: [item('A', 10), item('Disc', -2), item('A', 10), item('Disc', -2), item('B', 4)],
+        tax: 0,
+        total: 12,
+      });
+      expect(result.items).toEqual([item('A', 10), item('Disc', -2), item('B', 4)]);
+      expect(result.mergedDuplicates).toBe(2);
+    });
+
+    it('gives up quickly, unchanged, on inputs too large to search', () => {
+      const many = {
+        items: Array.from({ length: 80 }, (_, i) => item(`Item ${i % 40}`, 1 + (i % 40) * 1.37)),
+        tax: 0,
+        total: 3.33,
+      };
+      const started = Date.now();
+      expect(mergeOverlapDuplicates(many)).toBe(many);
+      expect(Date.now() - started).toBeLessThan(500);
+    });
+
     it('is applied to multi-photo scans but never to a single photo', async () => {
       const dup = { merchant: 'M', items: [item('Eggs', 12), item('Eggs', 12)], tax: 0, total: 12, currency: '' };
       const reply = () => mockResponse(200, { choices: [{ message: { content: JSON.stringify(dup) } }] });

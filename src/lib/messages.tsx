@@ -191,6 +191,10 @@ export const messages = {
     photoAlt: (index: number, total: number) => `Receipt photo ${index} of ${total}`,
     takePhotoButton: 'Take photo',
     addPhotoButton: 'Add another photo',
+    retakePhotoButton: 'Retake photo',
+    retakeHint: 'The new photo replaces the unreadable one.',
+    unreadableMultiHint:
+      'To retake an unclear photo, remove it with ✕ and add it again; all photos are then scanned again.',
     cameraInputAria: 'Take a receipt photo with the camera',
     multiPhotoHint: (max: number) =>
       `Long receipt? Add up to ${max} photos from top to bottom, overlapping a little. They are scanned together as one receipt.`,

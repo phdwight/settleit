@@ -338,7 +338,7 @@ describe('ExpenseForm', () => {
       }
     });
 
-    it('still lets an unreadable five-photo receipt be recaptured, and a cancelled recapture does not affect later additions', async () => {
+    it('with several unreadable photos, adds rather than replaces, and lets one unclear photo be swapped', async () => {
       const restoreImage = mockImageProcessing();
       distinctImages();
       saveScannerConfig({ provider: 'gemini', apiKey: 'k', model: '' });
@@ -353,22 +353,23 @@ describe('ExpenseForm', () => {
         );
         const fileInput = screen.getByLabelText('Receipt (optional)');
         await user.upload(fileInput, ['a', 'b', 'c', 'd', 'e'].map(n => photo(`${n}.jpg`)));
-        expect(await screen.findByRole('button', { name: 'Recapture' })).toBeInTheDocument();
-        // At the limit, but a recapture replaces the photos, so the inputs stay usable.
-        expect(fileInput).toBeEnabled();
+        expect(await screen.findByRole('button', { name: 'Delete image' })).toBeInTheDocument();
 
-        // Recapture, then cancel the chooser (no change event), then keep the images.
-        await user.click(screen.getByRole('button', { name: 'Recapture' }));
-        await user.click(screen.getByRole('button', { name: 'Retain image' }));
+        // Recapture would throw away every photo, so it is not offered; the
+        // user is told how to swap a single unclear one instead.
+        expect(screen.queryByRole('button', { name: 'Recapture' })).not.toBeInTheDocument();
+        expect(screen.getByText(/To retake an unclear photo, remove it with ✕/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Add another photo' })).toBeDisabled();
         expect(fileInput).toBeDisabled();
 
         await user.click(screen.getByRole('button', { name: 'Remove receipt photo 5 of 5' }));
-        await user.click(screen.getByRole('button', { name: 'Remove receipt photo 4 of 4' }));
         await waitFor(() => expect(screen.getByRole('button', { name: 'Add another photo' })).toHaveFocus());
 
-        // A normal addition after the cancelled recapture must add, not replace.
-        await user.upload(fileInput, photo('f.jpg'));
-        expect(await screen.findByAltText('Receipt photo 4 of 4')).toBeInTheDocument();
+        // The replacement is added to the four good photos, not swapped for them.
+        await user.upload(fileInput, photo('e2.jpg'));
+        expect(await screen.findByAltText('Receipt photo 5 of 5')).toBeInTheDocument();
+        await waitFor(() => expect(scanner.scan).toHaveBeenCalledTimes(2));
+        expect(scanner.scan.mock.calls[1][0]).toHaveLength(5);
       } finally {
         restoreImage();
       }
@@ -395,6 +396,9 @@ describe('ExpenseForm', () => {
         const fileInput = screen.getByLabelText('Receipt (optional)');
         await user.upload(fileInput, photo('blurry.jpg'));
         expect(await screen.findByRole('button', { name: 'Recapture' })).toBeInTheDocument();
+        // The camera button says what it will do in this state.
+        expect(screen.getByRole('button', { name: 'Retake photo' })).toBeInTheDocument();
+        expect(screen.getByText('The new photo replaces the unreadable one.')).toBeInTheDocument();
 
         await user.upload(fileInput, photo('sharp.jpg'));
         expect(await screen.findByText(/Found 1 item/)).toBeInTheDocument();

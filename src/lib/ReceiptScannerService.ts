@@ -150,30 +150,59 @@ const RECEIPT_JSON_SCHEMA = {
   additionalProperties: false,
 };
 
-/** Finds which of `amounts` (in cents) to drop so the dropped ones sum to exactly `target`. */
-function pickToRemove(amounts: number[], target: number): number[] | null {
-  const picked: number[] = [];
+interface RepeatGroup {
+  /** Indices of every copy after the first, in receipt order. */
+  extraIndices: number[];
+  cents: number;
+}
+
+/**
+ * Every way of dropping repeated lines so the dropped amounts sum to exactly
+ * `target` cents, as "how many extra copies to drop" per group. Stops after
+ * two, which is all the caller needs to tell "unique" from "ambiguous", and
+ * returns null when the search budget runs out.
+ */
+function findRemovals(groups: RepeatGroup[], target: number): number[][] | null {
+  // Reachable range of the groups from each position on, for pruning.
+  const maxFrom = new Array<number>(groups.length + 1).fill(0);
+  const minFrom = new Array<number>(groups.length + 1).fill(0);
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const span = groups[i].cents * groups[i].extraIndices.length;
+    maxFrom[i] = maxFrom[i + 1] + Math.max(0, span);
+    minFrom[i] = minFrom[i + 1] + Math.min(0, span);
+  }
+
+  const found: number[][] = [];
+  const counts = new Array<number>(groups.length).fill(0);
   let steps = 0;
-  const search = (start: number, remaining: number): boolean => {
-    if (remaining === 0) return true;
-    if (++steps > 20000) return false;
-    for (let i = start; i < amounts.length; i++) {
-      if (amounts[i] > remaining) continue;
-      picked.push(i);
-      if (search(i + 1, remaining - amounts[i])) return true;
-      picked.pop();
+  let exhausted = false;
+  const search = (index: number, remaining: number): void => {
+    if (exhausted || found.length >= 2) return;
+    if (++steps > 20000) {
+      exhausted = true;
+      return;
     }
-    return false;
+    if (remaining < minFrom[index] || remaining > maxFrom[index]) return;
+    if (index === groups.length) {
+      if (remaining === 0 && counts.some(count => count > 0)) found.push([...counts]);
+      return;
+    }
+    for (let count = 0; count <= groups[index].extraIndices.length; count++) {
+      counts[index] = count;
+      search(index + 1, remaining - count * groups[index].cents);
+    }
+    counts[index] = 0;
   };
-  return search(0, target) ? picked : null;
+  search(0, target);
+  return exhausted ? null : found;
 }
 
 /**
  * Safety net for a receipt photographed in several overlapping shots: when
- * the items add up to more than the printed total and dropping repeated lines
- * (same name and price) makes them match it exactly, those repeats are the
- * overlap and are merged away. Without that proof nothing is removed, because
- * a receipt can genuinely list the same item twice.
+ * the items add up to more than the printed total and there is exactly one
+ * way of dropping repeated lines (same name and price) that makes them match
+ * it, those repeats are the overlap and are merged away. Without that proof
+ * nothing is removed, because a receipt can genuinely list the same item twice.
  */
 export function mergeOverlapDuplicates(receipt: ParsedReceipt): ParsedReceipt {
   const toCents = (value: number) => Math.round(value * 100);
@@ -182,34 +211,39 @@ export function mergeOverlapDuplicates(receipt: ParsedReceipt): ParsedReceipt {
   const taxCents = toCents(receipt.tax);
   if (totalCents <= 0 || itemsCents + taxCents <= totalCents) return receipt;
 
-  // Every copy of a line after its first occurrence is a candidate repeat.
-  const seen = new Set<string>();
-  const repeats: number[] = [];
+  // Group identical lines; every copy after the first is a candidate repeat.
+  // Discounts (negative lines) repeat in an overlap too; free lines prove nothing.
+  const byKey = new Map<string, RepeatGroup>();
   receipt.items.forEach((item, index) => {
     const cents = toCents(item.amount);
-    if (cents <= 0) return;
+    if (cents === 0) return;
     const key = `${item.name.trim().toLowerCase()}|${cents}`;
-    if (seen.has(key)) repeats.push(index);
-    else seen.add(key);
+    const group = byKey.get(key);
+    if (group) group.extraIndices.push(index);
+    else byKey.set(key, { extraIndices: [], cents });
   });
-  if (repeats.length === 0) return receipt;
+  const groups = Array.from(byKey.values()).filter(group => group.extraIndices.length > 0);
+  if (groups.length === 0) return receipt;
 
-  const repeatCents = repeats.map(index => toCents(receipt.items[index].amount));
-  // First assume tax is charged on top of the items; failing that, that the
-  // prices already include it (the items alone should then equal the total).
-  let tax = receipt.tax;
-  let picked = pickToRemove(repeatCents, itemsCents + taxCents - totalCents);
-  if (!picked && taxCents > 0 && itemsCents > totalCents) {
-    picked = pickToRemove(repeatCents, itemsCents - totalCents);
-    if (picked) tax = 0;
-  }
-  if (!picked) return receipt;
+  // Two readings of the numbers: tax charged on top of the items, or prices
+  // that already include it (the items alone should then equal the total).
+  const onTop = findRemovals(groups, itemsCents + taxCents - totalCents);
+  const inclusive =
+    taxCents > 0 && itemsCents > totalCents ? findRemovals(groups, itemsCents - totalCents) : [];
+  if (!onTop || !inclusive || onTop.length + inclusive.length !== 1) return receipt;
 
-  const removed = new Set(picked.map(i => repeats[i]));
+  const counts = onTop[0] ?? inclusive[0];
+  const removed = new Set<number>();
+  groups.forEach((group, i) => {
+    // Drop the later copies, keeping the first occurrence in place.
+    for (const index of group.extraIndices.slice(group.extraIndices.length - counts[i])) {
+      removed.add(index);
+    }
+  });
   return {
     ...receipt,
     items: receipt.items.filter((_, index) => !removed.has(index)),
-    tax,
+    tax: onTop.length === 1 ? receipt.tax : 0,
     mergedDuplicates: removed.size,
   };
 }
