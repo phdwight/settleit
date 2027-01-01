@@ -919,7 +919,9 @@ export function ExpenseForm({
                       onClick={handleRemoveReceipt}
                       className="btn btn-ghost btn-sm"
                     >
-                      {messages.receipt.deleteImageButton}
+                      {photos.length > 1
+                        ? messages.receipt.deleteAllPhotosButton
+                        : messages.receipt.deleteImageButton}
                     </button>
                     <button
                       type="button"

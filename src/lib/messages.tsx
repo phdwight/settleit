@@ -217,6 +217,7 @@ export const messages = {
       'No data could be extracted from this receipt. The image may be blurry, cut off, or unreadable. Choose what to do with it:',
     recaptureButton: 'Recapture',
     deleteImageButton: 'Delete image',
+    deleteAllPhotosButton: 'Delete all photos',
     retainImageButton: 'Retain image',
     retainedManualNotice:
       'Image retained. Manually enter the items and prices from this receipt below.',
@@ -276,7 +277,7 @@ export const messages = {
       unreadableUnresolved:
         'No data was extracted from the uploaded receipt. Choose Recapture, Delete image, or Retain image before saving.',
       unreadableUnresolvedMulti:
-        'No data was extracted from the uploaded receipt photos. Remove an unclear photo with ✕ and add it again, or choose Delete image or Retain image before saving.',
+        'No data was extracted from the uploaded receipt photos. Remove an unclear photo with ✕ and add it again, or choose Delete all photos or Retain image before saving.',
       retainedRequiresItems:
         'Because you retained an unreadable receipt image, switch to By item and manually enter its items (or delete/recapture the image).',
       retainedNoItems: 'Enter the items from the retained receipt image before saving.',

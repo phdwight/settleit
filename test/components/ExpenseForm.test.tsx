@@ -353,7 +353,9 @@ describe('ExpenseForm', () => {
         );
         const fileInput = screen.getByLabelText('Receipt (optional)');
         await user.upload(fileInput, ['a', 'b', 'c', 'd', 'e'].map(n => photo(`${n}.jpg`)));
-        expect(await screen.findByRole('button', { name: 'Delete image' })).toBeInTheDocument();
+        // The destructive choice says it removes every photo.
+        expect(await screen.findByRole('button', { name: 'Delete all photos' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Delete image' })).not.toBeInTheDocument();
 
         // Recapture would throw away every photo, so it is not offered; the
         // user is told how to swap a single unclear one instead.
@@ -365,7 +367,7 @@ describe('ExpenseForm', () => {
         // Saving is blocked with a message that names only the choices on screen.
         await user.click(screen.getByRole('button', { name: 'Add Expense' }));
         expect(
-          screen.getByText(/Remove an unclear photo with ✕ and add it again, or choose Delete image or Retain image/)
+          screen.getByText(/Remove an unclear photo with ✕ and add it again, or choose Delete all photos or Retain image/)
         ).toBeInTheDocument();
         expect(screen.queryByText(/Choose Recapture/)).not.toBeInTheDocument();
 
