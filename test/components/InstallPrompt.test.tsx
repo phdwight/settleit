@@ -134,4 +134,26 @@ describe('InstallPrompt & OfflineBanner', () => {
     expect(promptMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
   });
+
+  // Keep last: the in-memory dismissal is module state and outlives this test.
+  it('stays dismissed for the visit when the dismissal cannot be stored', async () => {
+    const user = userEvent.setup();
+    render(<InstallPrompt />);
+    act(() => {
+      const event = new Event('beforeinstallprompt') as Event & {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+      };
+      event.prompt = () => Promise.resolve();
+      event.userChoice = Promise.resolve({ outcome: 'dismissed' });
+      window.dispatchEvent(event);
+    });
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    await user.click(screen.getByRole('button', { name: 'Dismiss install prompt' }));
+    setItem.mockRestore();
+
+    expect(screen.queryByRole('button', { name: 'Dismiss install prompt' })).not.toBeInTheDocument();
+  });
 });

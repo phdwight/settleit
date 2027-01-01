@@ -71,4 +71,15 @@ describe('Home page', () => {
     expect(screen.getByText('Your Events')).toBeInTheDocument();
     expect(screen.queryByText('One')).not.toBeInTheDocument();
   });
+
+  it('creates an event with Enter and lands on People without opening another sheet', async () => {
+    const user = userEvent.setup();
+    renderHome({ events: [], activeEventId: null });
+
+    await user.click(screen.getByRole('button', { name: 'New event' }));
+    await user.type(screen.getByLabelText('Event name'), 'Trip{Enter}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'People' })).toHaveAttribute('aria-current', 'page');
+  });
 });

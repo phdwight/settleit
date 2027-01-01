@@ -48,7 +48,14 @@ export function NewEventForm({ onSubmitted }: NewEventFormProps) {
           type="text"
           value={name}
           onChange={e => setName(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && handleCreate()}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              // Without this the same keystroke would activate whatever
+              // control receives focus once the sheet closes.
+              e.preventDefault();
+              handleCreate();
+            }
+          }}
           placeholder={messages.events.namePlaceholder}
           className="input"
           maxLength={80}
