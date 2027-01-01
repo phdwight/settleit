@@ -149,7 +149,7 @@ export function ScannerSettingsForm({
           href={API_KEY_URLS[provider]}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-xs underline text-[var(--text-secondary)] hover:text-[var(--text)]"
+          className="self-start text-xs underline text-[var(--text-secondary)] hover:text-[var(--text)]"
         >
           {messages.scanner.getKeyLink(messages.scanner.providerNames[provider])}
           <span className="sr-only"> {messages.scanner.getKeyLinkNewTab}</span>
