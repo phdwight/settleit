@@ -97,14 +97,14 @@ export function EventManager({ onEventImported }: EventManagerProps) {
                 >
                   <span className="event-name">{event.name}</span>
                   <span className="event-meta">
-                    {event.participants.length} people · {event.expenses.length} expenses
+                    {messages.events.cardMeta(event.participants.length, event.expenses.length)}
                     {displayedCodes.length > 0 && ` · ${displayedCodes.join(', ')}`}
                   </span>
                 </button>
               <button
                 onClick={() => setPendingDeletion(event.id)}
                 className="icon-btn icon-btn-danger flex-shrink-0"
-                aria-label={`Delete event: ${event.name}`}
+                aria-label={messages.events.deleteAria(event.name)}
               >
                 <TrashIcon className="w-4 h-4" />
               </button>

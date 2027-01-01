@@ -101,7 +101,7 @@ works offline as an installable PWA.
   currencies and `receiptBreakdown` data on import). Import is available both
   on the **Your Events** screen (even before creating an event) and under
   **More**.
-- **Offline-first PWA** — [`public/sw.js`](public/sw.js) (`settleit-v10`)
+- **Offline-first PWA** — [`public/sw.js`](public/sw.js) (`settleit-v11`)
   precaches the app shell and hashed `/_next/static/` bundles for offline
   launch, [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx)
   prompts cleanly on updates via `SKIP_WAITING`,
@@ -188,7 +188,7 @@ flowchart TB
 
   subgraph Platform["Browser Runtime, Storage & External APIs"]
     LS["localStorage: settleit_state, settleit_scanner_config, settleit_theme, settleit_install_dismissed"]
-    SW["public/sw.js (settleit-v10) & Cache Storage"]
+    SW["public/sw.js (settleit-v11) & Cache Storage"]
     AI["HTTPS BYOK: Google Gemini & OpenAI APIs"]
   end
 
@@ -363,7 +363,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  subgraph Install["Install & Update (public/sw.js: settleit-v10)"]
+  subgraph Install["Install & Update (public/sw.js: settleit-v11)"]
     I1["Register sw.js with scope ${basePath}/"] --> I2["Best-effort CORE_ASSETS (allSettled); required ./ & scope"]
     I2 --> I3["extractAppAssetUrls scrapes /_next/static/*"]
     I3 --> I4{"Existing active SW?"}
@@ -392,14 +392,14 @@ Each decision below reflects what is implemented in the current codebase.
 
 | ADR | Decision | Implementation & Rationale | Trade-off |
 | --- | --- | --- | --- |
-| **ADR-01** | Static export SPA (`output: 'export'`) with `localStorage` persistence | [`next.config.ts`](next.config.ts) exports static files to `./out` with GitHub Actions-scoped `basePath: '/settleit'`, LAN `allowedDevOrigins`, and colon-free `NEXT_PUBLIC_BUILD_VERSION`. [`StorageService`](src/lib/StorageService.ts) persists `AppState` to `localStorage` (`settleit_state`), migrates legacy pre-events data (`{ participants, expenses }`) with `payments: []`, and fails silently on quota errors. | Zero backend cost, instant offline startup, and complete device-local privacy; no cross-device sync and bounded by browser `localStorage` quotas. |
+| **ADR-01** | Static export SPA (`output: 'export'`) with `localStorage` persistence | [`next.config.ts`](next.config.ts) exports static files to `./out` with GitHub Actions-scoped `basePath: '/settleit'`, LAN `allowedDevOrigins`, and colon-free `NEXT_PUBLIC_BUILD_VERSION`. [`StorageService`](src/lib/StorageService.ts) persists `AppState` to `localStorage` (`settleit_state`), migrates legacy pre-events data (`{ participants, expenses }`) with `payments: []`, and reports a failed write (quota exceeded) so the app can show a warning banner. | Zero backend cost, instant offline startup, and complete device-local privacy; no cross-device sync and bounded by browser `localStorage` quotas. |
 | **ADR-02** | Single exported `useReducer` store + `useSyncExternalStore` for browser state | All event mutations flow through one exported `reducer` in [`src/contexts/AppContext.tsx`](src/contexts/AppContext.tsx) (imported directly by [`test/contexts/AppContext.test.ts`](test/contexts/AppContext.test.ts)). Persistence waits for an `initialized` hydration flag so initial mount never overwrites stored data. Browser-external state uses `useSyncExternalStore` in [`useOnlineStatus`](src/hooks/useOnlineStatus.ts), [`useScannerConfig`](src/hooks/useScannerConfig.ts), and [`InstallPrompt`](src/components/InstallPrompt.tsx). | Single source of truth with zero extra state libraries and SSR-safe hydration; derived summaries recompute inside `useMemo`. |
 | **ADR-03** | Pure `src/lib/` layering, Dependency Inversion & Strategy pattern | Domain code in `src/lib/` has no React imports. Service boundaries (`SplitStrategy`, `IStorageService`, `IReceiptScanner`) live in [`src/lib/types.ts`](src/lib/types.ts). [`SplitCalculator`](src/lib/SplitCalculator.ts) registers `EqualSplitStrategy`, `ManualSplitStrategy`, `PercentageSplitStrategy`, and `ItemizedSplitStrategy` in a `Map` so new split modes plug in without modifying existing switch branches. | Easy unit testing under `jsdom` and clean extensibility (OCP/DIP); slightly more boilerplate for small single-implementation services. |
-| **ADR-04** | Cent-precision money helpers & exact-sum reconciliation | [`src/lib/money.ts`](src/lib/money.ts) defines `MONEY_EPSILON = 0.005`, `roundCents`, `isMonetaryZero`, and `distributeByWeights` (largest-remainder / Hamilton cent allocation) used by percentage and itemized strategies. [`EqualSplitStrategy`](src/lib/strategies/EqualSplitStrategy.ts) assigns rounding remainders deterministically to the first participant. In [`personBreakdown.ts`](src/lib/personBreakdown.ts), `reconcileLineCents` absorbs rounding only across fractional lines, keeping solo integer-cent items untouched and surfacing any irreducible delta as an explicit `'adjustment'` line. | Split amounts and itemized breakdowns always sum exactly to the expense total; one participant may absorb a `$0.01` remainder on indivisible equal splits. |
+| **ADR-04** | Cent-precision money helpers & exact-sum reconciliation | [`src/lib/money.ts`](src/lib/money.ts) defines `MONEY_EPSILON = 0.005`, `roundCents`, `isMonetaryZero`, and `distributeByWeights` (largest-remainder / Hamilton cent allocation) used by percentage and itemized strategies. [`EqualSplitStrategy`](src/lib/strategies/EqualSplitStrategy.ts) uses the same allocation with equal weights, so leftover cents go one each to the earliest participants. In [`personBreakdown.ts`](src/lib/personBreakdown.ts), `reconcileLineCents` absorbs rounding only across fractional lines, keeping solo integer-cent items untouched and surfacing any irreducible delta as an explicit `'adjustment'` line. | Split amounts and itemized breakdowns always sum exactly to the expense total; equal shares never differ by more than `$0.01`. |
 | **ADR-05** | Strict per-currency isolation with no FX conversion | [`src/lib/currency.ts`](src/lib/currency.ts) normalizes 3-letter ISO 4217 codes (19 presets plus custom codes) and orders currencies deterministically via `getEventCurrencyKeys`: event `defaultCurrency` first (if used), secondary ISO codes by first appearance across expenses and payments, and untagged `UNSPECIFIED_CURRENCY` (`''`) last. [`DebtSimplifier.simplifyByCurrency`](src/lib/DebtSimplifier.ts) partitions expenses and payments by currency key before balancing, and [`DebtSummary`](src/components/DebtSummary.tsx) renders one isolated card per currency (each embedding a `useId()`-scoped [`PersonItemBreakdown`](src/components/PersonItemBreakdown.tsx)). | Zero silent FX errors or distorted totals, and 100% backwards compatibility for legacy untagged records (`currency: undefined`); users settle each currency separately rather than converting across rates. |
 | **ADR-06** | Precomputed splits, separate `Payment` settlements & participant guards | `Expense.paidBy` is an array (`PayerDetail[]`) to support multi-payer bills while preserving legacy single-payer string handling in `DebtSimplifier`, `ExpenseList`, `participantGuards`, and `personBreakdown`. Settlements are stored in `Event.payments` separately from `expenses` so logging a payback reduces debt without inflating **Total Spent**. [`participantGuards.ts`](src/lib/participantGuards.ts) blocks removing anyone with reason `'payer'`, `'exclusiveItem'`, or `'solePercentage'`; removing a shared member drops their payments and recalculates/renormalizes affected equal, percentage (via `distributeByWeights(100, ...)`), and itemized splits inside the reducer. | Fast live balance calculation and intact expense invariants; editing history requires keeping precomputed `splits` and `receiptBreakdown` synchronized in the reducer. |
 | **ADR-07** | BYOK direct-to-provider AI receipt scanning & unreadable recovery | [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) posts directly from the browser using structured JSON schemas to Gemini (`default: gemini-3.8-flash`) or OpenAI (`default: gpt-4o-mini`). API keys stay isolated in `settleit_scanner_config` (never exported in event JSON). [`ExpenseForm`](src/components/ExpenseForm.tsx) downscales uploads twice (`800px / 0.6` stored as base64, `1600px / 0.85` for scanning), strips duplicate VAT when line items already sum to the printed grand total, and enforces an explicit choice (**Recapture**, **Delete image**, or **Retain image**) when no readable receipt data is returned. | No proxy server or developer API cost, and clear error recovery instead of silent garbage data; scanning requires internet access and a user-supplied key, and base64 images increase `localStorage` usage. |
-| **ADR-08** | Hand-written service worker with user-confirmed updates | [`public/sw.js`](public/sw.js) (`CACHE_NAME = 'settleit-v10'`) avoids Workbox/Next.js plugin friction under `output: 'export'` and GitHub Pages' dynamic `/settleit` `basePath`. It dynamically scrapes `/_next/static/` URLs from `./`, activates immediately only on first install, checks for updates on `visibilitychange` in [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx), and waits for explicit user confirmation (`SKIP_WAITING`) before claiming clients and reloading once. Cross-origin API calls pass straight through to the network. | Predictable offline launches with no mid-form reloads during active editing; `CACHE_NAME` must be bumped manually whenever app-shell assets change. |
+| **ADR-08** | Hand-written service worker with user-confirmed updates | [`public/sw.js`](public/sw.js) (`CACHE_NAME = 'settleit-v11'`) avoids Workbox/Next.js plugin friction under `output: 'export'` and GitHub Pages' dynamic `/settleit` `basePath`. It dynamically scrapes `/_next/static/` URLs from `./`, activates immediately only on first install, checks for updates on `visibilitychange` in [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx), and waits for explicit user confirmation (`SKIP_WAITING`) before claiming clients and reloading once. Cross-origin API calls pass straight through to the network. | Predictable offline launches with no mid-form reloads during active editing; `CACHE_NAME` must be bumped manually whenever app-shell assets change. |
 | **ADR-09** | Mobile-first bottom-tab shell, theme tokens & centralized copy | [`page.tsx`](src/app/page.tsx) switches between [`EventManager`](src/components/EventManager.tsx) and the active event's 4-tab [`BottomNav`](src/components/BottomNav.tsx) (**Summary**, **Expenses**, **People**, **More**) plus a bottom [`Sheet`](src/components/Sheet.tsx) for add/edit forms (where `Escape` inside [`CurrencySelect`](src/components/CurrencySelect.tsx)'s custom code input stops propagation so it closes only the inline editor, not the sheet). [`ThemeContext`](src/contexts/ThemeContext.tsx) supports `light`, `dark`, and `high-contrast`, and [`globals.css`](src/app/globals.css) uses explicit theme-scoped `rgba()` tokens where needed (e.g. `--totals-bar-bg`, `--danger-hover-bg`) instead of `color-mix()` to avoid LightningCSS emitting low-contrast fallbacks. Newer UI copy routes through [`src/lib/messages.tsx`](src/lib/messages.tsx) (plain strings/JSX for static copy and functions for dynamic copy). | Consistent mobile UX, resilient contrast across themes/engines, and a clear path to future localization; no URL sub-routes or deep links per event/tab. |
 
 ## Tech stack
@@ -475,7 +475,7 @@ lessons/                    Durable repo-specific engineering lessons
 public/
   icons/                    icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png
   manifest.json             PWA manifest (standalone, any + maskable icons, relative scope)
-  sw.js                     Service worker (settleit-v10: precache + SKIP_WAITING updates)
+  sw.js                     Service worker (settleit-v11: precache + SKIP_WAITING updates)
   (unused starter SVGs: file.svg, globe.svg, next.svg, vercel.svg, window.svg)
 src/
   app/
@@ -499,6 +499,7 @@ src/
     OfflineBanner.tsx       Offline status bar backed by useOnlineStatus
     ParticipantManager.tsx  Add/remove participants with removal guards
     PercentageSplitEditor.tsx Percentage inputs with cent-exact live preview
+    SaveErrorBanner.tsx     Warning shown when a change could not be saved to localStorage
     PersonItemBreakdown.tsx Collapsible per-person itemized expense & balance breakdown
     ScannerSettingsForm.tsx BYOK Gemini/OpenAI API key and model configuration
     ServiceWorkerRegistration.tsx SW registration, visibility update checks, update banner
@@ -575,20 +576,20 @@ Tests live under `test/` mirroring `src/` and run on Jest 30 + ts-jest with
 `jsdom` and `@testing-library/react`.
 
 ```bash
-npm test                 # run all 28 suites (275 tests) once
+npm test                 # run all 29 suites (293 tests) once
 npx jest --watch         # re-run affected tests on change
 npx jest AppProvider     # run a single suite by name
 npx jest --coverage      # full run with coverage report
 ```
 
-Current coverage (`npx jest --coverage`, 28 suites / 275 tests):
+Current coverage (`npx jest --coverage`, 29 suites / 293 tests; only files imported by a test are counted, so untested files such as `BottomNav`, `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext`, `app/page.tsx` and `app/layout.tsx` are not in these figures):
 
-- **Overall:** ~89.1% statements / ~91.1% lines / ~82.0% branches / ~83.6% functions.
-- **Core domain (`src/lib/`):** ~94.8% statements / ~96.4% lines (`DebtSimplifier`, `SplitCalculator`, `currency`, `generateId`, `money`, and `receiptValidation` at 100% statements).
-- **Split strategies (`src/lib/strategies/`):** ~98.6% statements / 100% lines.
-- **State (`src/contexts/AppContext.tsx`):** ~99.4% statements / ~99.2% lines.
+- **Overall:** ~89.0% statements / ~90.9% lines / ~83.1% branches / ~85.0% functions.
+- **Core domain (`src/lib/`):** ~94.6% statements / ~96.0% lines (`DebtSimplifier`, `SplitCalculator`, `currency`, `generateId`, `money`, and `receiptValidation` at 100% statements).
+- **Split strategies (`src/lib/strategies/`):** ~98.5% statements / 100% lines.
+- **State (`src/contexts/`):** ~96.5% statements / ~97.1% lines.
 - **Hooks (`src/hooks/`):** ~92.9% statements / ~92.9% lines.
-- **Components (`src/components/`):** ~83.8% statements / ~86.6% lines.
+- **Components (`src/components/`):** ~84.3% statements / ~86.9% lines.
 
 ## Data & privacy
 
@@ -637,7 +638,7 @@ To deploy elsewhere, run `npm run build` and serve `out/` as static files.
 - **No cross-device sync.** Data is local to one browser; use export/import to
   move it.
 - **`localStorage` limits.** Events with many receipt images can approach
-  browser storage quotas; saves fail silently if the quota is exceeded.
+  browser storage quotas; if the quota is exceeded the save fails and a warning banner asks the user to export and free up space.
 - **No automatic exchange-rate conversion.** By design, each currency is
   summarized and settled independently.
 - **Debt simplification is greedy**, not the (NP-hard) globally minimal set —

@@ -241,7 +241,7 @@ export function ItemizedSplitEditor({
                   </div>
 
                   {isUnassigned && (
-                    <p className="text-xs text-[var(--danger)] mt-1.5">
+                    <p className="text-xs text-[var(--danger-text)] mt-1.5">
                       ! {messages.receipt.unassignedItemWarning}
                     </p>
                   )}
@@ -274,7 +274,7 @@ export function ItemizedSplitEditor({
             {messages.receipt.taxHint}
           </span>
           {validation.hasNegativeTax && (
-            <p className="text-xs text-[var(--danger)]">
+            <p className="text-xs text-[var(--danger-text)]">
               ! {messages.receipt.negativeTaxWarning}
             </p>
           )}
@@ -406,7 +406,7 @@ export function ItemizedSplitEditor({
       )}
 
       {error && (
-        <p role="alert" className="text-xs text-[var(--danger)]">
+        <p role="alert" className="text-xs text-[var(--danger-text)]">
           {error}
         </p>
       )}

@@ -153,7 +153,7 @@ describe('DebtSummary', () => {
     expect(within(otherRegion).getByText('20.00', { selector: '.debt-amount' })).toBeInTheDocument();
   });
 
-  it('surfaces an orphan payment in a currency with zero expenses so it can still be deleted', async () => {
+  it('shows an orphan payment in a currency with zero expenses as money owed back, and lets it be deleted', async () => {
     const user = userEvent.setup();
     const payments: Payment[] = [
       { id: 'p-jpy', from: 'u2', to: 'u1', amount: 1500, currency: 'JPY', createdAt: 2 },
@@ -185,7 +185,10 @@ describe('DebtSummary', () => {
     });
 
     const jpyRegion = screen.getByRole('region', { name: /JPY.*Japanese Yen/i });
-    expect(within(jpyRegion).getByText('No expenses in JPY.')).toBeInTheDocument();
+    // Bob paid Alice 1500 JPY with nothing to settle, so Alice owes it back.
+    expect(
+      within(jpyRegion).getByRole('button', { name: 'Settle up (JPY): Alice to Bob' })
+    ).toBeInTheDocument();
     const deleteBtn = within(jpyRegion).getByRole('button', {
       name: 'Delete payment: Bob to Alice (¥1500.00)',
     });
@@ -194,6 +197,47 @@ describe('DebtSummary', () => {
 
     expect(screen.queryByRole('region', { name: /JPY/i })).not.toBeInTheDocument();
     expect(screen.getByText('₱500.00')).toBeInTheDocument();
+  });
+
+  it('rejects a zero payment with a message, rounds to cents, and shows the saved note', async () => {
+    const user = userEvent.setup();
+    renderWithEvent({
+      id: 'evt-note',
+      name: 'Trip',
+      createdAt: 1,
+      participants,
+      expenses: [
+        {
+          id: 'e1',
+          description: 'Lunch',
+          amount: 100,
+          paidBy: [{ userId: 'u1', amount: 100 }],
+          splitType: 'equal',
+          splits: [
+            { userId: 'u1', amount: 50 },
+            { userId: 'u2', amount: 50 },
+          ],
+          createdAt: 1,
+        },
+      ],
+      payments: [],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Settle up: Bob to Alice' }));
+    const amountInput = screen.getByLabelText('Amount');
+    await user.clear(amountInput);
+    await user.type(amountInput, '0.001');
+    await user.click(screen.getByRole('button', { name: 'Record payment' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount greater than zero.');
+
+    await user.clear(amountInput);
+    await user.type(amountInput, '20.004');
+    await user.type(screen.getByLabelText('Note (optional)'), 'cash');
+    await user.click(screen.getByRole('button', { name: 'Record payment' }));
+
+    expect(screen.getByText('cash')).toBeInTheDocument();
+    const stored = JSON.parse(localStorage.getItem('settleit_state')!) as AppState;
+    expect(stored.events[0].payments[0]).toMatchObject({ amount: 20, note: 'cash' });
   });
 
   it('renders a single summary card with optional currency badge for single-currency and legacy events', () => {

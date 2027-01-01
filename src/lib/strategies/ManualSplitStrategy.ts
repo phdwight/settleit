@@ -1,4 +1,5 @@
 import type { SplitDetail, SplitStrategy } from '../types';
+import { roundCents } from '../money';
 
 export class ManualSplitStrategy implements SplitStrategy {
   readonly type = 'manual' as const;
@@ -7,7 +8,7 @@ export class ManualSplitStrategy implements SplitStrategy {
     if (!manualAmounts) return [];
     return participantIds.map(id => ({
       userId: id,
-      amount: Math.round((manualAmounts[id] ?? 0) * 100) / 100,
+      amount: roundCents(manualAmounts[id] ?? 0),
     }));
   }
 }

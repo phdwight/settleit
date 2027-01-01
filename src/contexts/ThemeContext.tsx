@@ -4,6 +4,9 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 
 export type Theme = 'light' | 'dark' | 'high-contrast';
 
+const THEME_STORAGE_KEY = 'settleit_theme';
+const THEMES: Theme[] = ['light', 'dark', 'high-contrast'];
+
 const THEME_COLORS: Record<Theme, string> = {
   light: '#c0392b',
   dark: '#1e293b',
@@ -21,10 +24,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('light');
 
   useEffect(() => {
-    const saved = localStorage.getItem('settleit_theme') as Theme | null;
-    if (saved && ['light', 'dark', 'high-contrast'].includes(saved)) {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(THEME_STORAGE_KEY);
+    } catch {
+      // Storage unavailable - fall back to the system preference
+    }
+    if (saved && (THEMES as string[]).includes(saved)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setThemeState(saved);
+      setThemeState(saved as Theme);
     } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
       setThemeState('dark');
     }
@@ -32,14 +40,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('settleit_theme', theme);
     const metas = document.querySelectorAll('meta[name="theme-color"]');
-    if (metas.length > 0) {
-      metas.forEach(meta => meta.setAttribute('content', THEME_COLORS[theme]));
-    }
+    metas.forEach(meta => meta.setAttribute('content', THEME_COLORS[theme]));
   }, [theme]);
 
-  const setTheme = (t: Theme) => setThemeState(t);
+  // Persist only an explicit choice, so the system preference keeps applying
+  // until the user picks a theme.
+  const setTheme = (t: Theme) => {
+    setThemeState(t);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, t);
+    } catch {
+      // Storage unavailable - the choice lasts for this session only
+    }
+  };
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme }}>

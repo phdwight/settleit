@@ -33,13 +33,17 @@ export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
 
   const clearStorage = async () => {
     localStorage.clear();
-    if ('caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map(k => caches.delete(k)));
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+      const regs = await navigator.serviceWorker?.getRegistrations();
+      if (regs) await Promise.all(regs.map(r => r.unregister()));
+    } finally {
+      // Always reload: the in-memory state would otherwise be re-saved.
+      window.location.reload();
     }
-    const regs = await navigator.serviceWorker?.getRegistrations();
-    if (regs) await Promise.all(regs.map(r => r.unregister()));
-    window.location.reload();
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -58,7 +62,7 @@ export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
 
   return (
     <section className="card" aria-labelledby="more-heading">
-      <h2 id="more-heading" className="section-title">More</h2>
+      <h2 id="more-heading" className="section-title">{messages.more.heading}</h2>
       {importError && (
         <p role="alert" className="error-msg mb-3">
           {importError}
@@ -67,11 +71,11 @@ export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
       <div className="space-y-2">
         <button onClick={() => setCreatingEvent(true)} className="more-row">
           <PlusIcon className="w-5 h-5" />
-          <span>New event</span>
+          <span>{messages.events.newEvent}</span>
         </button>
         <button onClick={goBack} className="more-row">
           <ArrowLeftIcon className="w-5 h-5" />
-          <span>Switch event</span>
+          <span>{messages.events.switchEvent}</span>
         </button>
         <button onClick={() => setEditingScanner(true)} className="more-row">
           <SparklesIcon className="w-5 h-5" />
@@ -84,7 +88,7 @@ export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
         </button>
         <button onClick={exportEvent} className="more-row">
           <DownloadIcon className="w-5 h-5" />
-          <span>Export this event</span>
+          <span>{messages.events.exportEvent}</span>
         </button>
         <button onClick={() => fileInputRef.current?.click()} className="more-row">
           <UploadIcon className="w-5 h-5" />
@@ -100,7 +104,7 @@ export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
         />
         <button onClick={() => setConfirmingClear(true)} className="more-row more-row-danger">
           <TrashIcon className="w-5 h-5" />
-          <span>Clear all data</span>
+          <span>{messages.more.clearButton}</span>
         </button>
       </div>
 
@@ -117,7 +121,7 @@ export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
         onCancel={() => setConfirmingClear(false)}
       />
 
-      <Sheet open={creatingEvent} title="New event" onClose={() => setCreatingEvent(false)}>
+      <Sheet open={creatingEvent} title={messages.events.newEvent} onClose={() => setCreatingEvent(false)}>
         <NewEventForm onSubmitted={() => { setCreatingEvent(false); onEventCreated?.(); }} />
       </Sheet>
 

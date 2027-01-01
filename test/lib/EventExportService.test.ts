@@ -1,5 +1,5 @@
-import { EventExportService } from '../../src/lib/EventExportService';
-import type { Event } from '../../src/lib/types';
+import { EventExportService } from '@/lib/EventExportService';
+import type { Event } from '@/lib/types';
 
 const mockEvent: Event = {
   id: 'evt-1',
@@ -75,6 +75,75 @@ describe('EventExportService', () => {
     it('rejects non-JSON content', async () => {
       const file = makeFile('not json');
       await expect(service.import(file)).rejects.toThrow();
+    });
+
+    it('rejects expenses whose money fields are missing or malformed', async () => {
+      const good = {
+        id: 'e1',
+        description: 'Lunch',
+        amount: 10,
+        paidBy: [{ userId: 'u1', amount: 10 }],
+        splitType: 'equal',
+        splits: [{ userId: 'u1', amount: 10 }],
+        createdAt: 1000,
+      };
+      const badExpenses = [
+        { ...good, splits: undefined },
+        { ...good, paidBy: undefined },
+        { ...good, amount: '10' },
+        { ...good, splits: [{ userId: 'u1', amount: 'ten' }] },
+        'not an expense',
+      ];
+      for (const bad of badExpenses) {
+        const data = JSON.stringify({ version: 1, event: { ...mockEvent, expenses: [bad] } });
+        await expect(service.import(makeFile(data))).rejects.toThrow('Invalid file format');
+      }
+      const badPeople = JSON.stringify({ version: 1, event: { ...mockEvent, participants: [null] } });
+      await expect(service.import(makeFile(badPeople))).rejects.toThrow('Invalid file format');
+      const badPayment = JSON.stringify({
+        version: 1,
+        event: { ...mockEvent, payments: [{ from: 'u1', to: 'u2', amount: null }] },
+      });
+      await expect(service.import(makeFile(badPayment))).rejects.toThrow('Invalid file format');
+    });
+
+    it('normalizes legacy and unsafe expense fields on import', async () => {
+      const data = JSON.stringify({
+        version: 1,
+        event: {
+          ...mockEvent,
+          payments: 'nope',
+          expenses: [
+            {
+              description: 'Legacy',
+              amount: 20,
+              paidBy: 'u1',
+              splitType: 'mystery',
+              splits: [{ userId: 'u1', amount: 20 }],
+              receiptImage: 'https://example.com/tracker.png',
+            },
+            {
+              id: 'e2',
+              description: 'With image',
+              amount: 5,
+              paidBy: [{ userId: 'u1', amount: 5 }],
+              splitType: 'equal',
+              splits: [{ userId: 'u1', amount: 5 }],
+              receiptImage: 'data:image/jpeg;base64,AAAA',
+              createdAt: 7,
+            },
+          ],
+        },
+      });
+      const result = await service.import(makeFile(data));
+      expect(result.payments).toEqual([]);
+      expect(result.expenses[0].paidBy).toEqual([{ userId: 'u1', amount: 20 }]);
+      expect(result.expenses[0].splitType).toBe('manual');
+      expect(result.expenses[0].receiptImage).toBeUndefined();
+      expect(typeof result.expenses[0].id).toBe('string');
+      expect(result.expenses[0].id).not.toBe('');
+      expect(result.expenses[1].receiptImage).toBe('data:image/jpeg;base64,AAAA');
+      expect(result.expenses[1].createdAt).toBe(7);
     });
 
     it('sanitizes malformed receiptBreakdown fields on import', async () => {

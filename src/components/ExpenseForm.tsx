@@ -95,7 +95,12 @@ export function ExpenseForm({
     setCurrencyResetToken(t => t + 1);
   }
   const [payers, setPayers] = useState<Record<string, string>>(() =>
-    expense ? Object.fromEntries(expense.paidBy.map(p => [p.userId, String(p.amount)])) : {}
+    {
+      if (!expense) return {};
+      // Legacy single-payer expenses stored `paidBy` as a bare user id.
+      if (!Array.isArray(expense.paidBy)) return { [String(expense.paidBy)]: String(expense.amount) };
+      return Object.fromEntries(expense.paidBy.map(p => [p.userId, String(p.amount)]));
+    }
   );
   const [splitType, setSplitType] = useState<SplitType>(expense?.splitType ?? 'equal');
   const [manualAmounts, setManualAmounts] = useState<Record<string, string>>(() =>
@@ -456,11 +461,11 @@ export function ExpenseForm({
     }
 
     const amt = roundCents(parseFloat(amount));
-    if (!description.trim()) { setError('Please enter a description.'); return; }
-    if (isNaN(amt) || amt <= 0) { setError('Please enter a valid amount.'); return; }
+    if (!description.trim()) { setError(messages.expenses.errors.missingDescription); return; }
+    if (isNaN(amt) || amt <= 0) { setError(messages.expenses.errors.invalidAmount); return; }
 
     const payerIds = Object.keys(payers);
-    if (payerIds.length === 0) { setError('Please select at least one payer.'); return; }
+    if (payerIds.length === 0) { setError(messages.expenses.errors.missingPayer); return; }
 
     let payerDetails;
     if (payerIds.length === 1) {
@@ -470,6 +475,10 @@ export function ExpenseForm({
         userId: id,
         amount: roundCents(parseFloat(payers[id]) || 0),
       }));
+      if (payerDetails.some(p => p.amount < 0)) {
+        setError(messages.expenses.errors.negativePayerAmount);
+        return;
+      }
       const payerTotal = roundCents(payerDetails.reduce((s, p) => s + p.amount, 0));
       if (!isMonetaryZero(payerTotal - amt)) {
         setError(
@@ -484,7 +493,7 @@ export function ExpenseForm({
 
     const allParticipantIds = participants.map(p => p.id);
     let ids = splitParticipants.map(p => p.id);
-    if (ids.length === 0) { setError('Add participants first.'); return; }
+    if (ids.length === 0) { setError(messages.expenses.errors.noParticipants); return; }
 
     if (unreadableState === 'retained' && splitType !== 'itemized') {
       setError(messages.receipt.errors.retainedRequiresItems);
@@ -510,6 +519,10 @@ export function ExpenseForm({
       manualMap = Object.fromEntries(
         ids.map(id => [id, roundCents(parseFloat(manualAmounts[id] ?? '') || 0)])
       );
+      if (Object.values(manualMap).some(value => value < 0)) {
+        setManualError(messages.expenses.errors.negativeManualAmount);
+        return;
+      }
       const total = roundCents(Object.values(manualMap).reduce((a, b) => a + b, 0));
       if (!isMonetaryZero(total - amt)) {
         setManualError(
@@ -585,7 +598,7 @@ export function ExpenseForm({
     }
 
     const payload = {
-      description,
+      description: description.trim(),
       amount: amt,
       currency: resolvedCurrency,
       paidBy: payerDetails,
@@ -638,7 +651,7 @@ export function ExpenseForm({
 
   if (participants.length === 0) {
     return (
-      <p className="empty-state">Add at least one participant before adding expenses.</p>
+      <p className="empty-state">{messages.expenses.needParticipants}</p>
     );
   }
 
@@ -704,7 +717,7 @@ export function ExpenseForm({
           <div className="mt-2 flex items-start gap-3">
             <div className="relative inline-block flex-shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={receiptImage} alt="Receipt preview" className="receipt-preview" />
+              <img src={receiptImage} alt={messages.receipt.previewAlt} className="receipt-preview" />
               <button
                 type="button"
                 onClick={handleRemoveReceipt}
@@ -816,7 +829,7 @@ export function ExpenseForm({
                     </p>
                   )}
                   {scanError && (
-                    <p role="alert" className="text-xs text-[var(--danger)]">
+                    <p role="alert" className="text-xs text-[var(--danger-text)]">
                       {scanError}
                     </p>
                   )}
@@ -842,13 +855,13 @@ export function ExpenseForm({
       </div>
 
       <div className="form-group">
-        <label htmlFor="description" className="label">Description</label>
+        <label htmlFor="description" className="label">{messages.expenses.descriptionLabel}</label>
         <input
           id="description"
           type="text"
           value={description}
           onChange={e => setDescription(e.target.value)}
-          placeholder="e.g. Dinner at Mario's"
+          placeholder={messages.expenses.descriptionPlaceholder}
           className="input"
           required
           maxLength={100}
@@ -877,7 +890,7 @@ export function ExpenseForm({
       />
 
       <div className="form-group">
-        <label htmlFor="amount" className="label">Total Amount</label>
+        <label htmlFor="amount" className="label">{messages.expenses.amountLabel}</label>
         <div className="relative">
           <input
             id="amount"
@@ -894,7 +907,7 @@ export function ExpenseForm({
         </div>
         {showsReceiptDiff && scannedReceiptTotal !== undefined && (
           <div className="auto-distribute-bar">
-            <span className="text-xs text-[var(--danger)]">
+            <span className="text-xs text-[var(--danger-text)]">
               {messages.receipt.differsFromReceipt(formatAmount(scannedReceiptTotal, activeCurrency))}
             </span>
             <button
@@ -908,8 +921,8 @@ export function ExpenseForm({
         )}
       </div>
 
-      <div className="form-group">
-        <span className="label">Paid By</span>
+      <div className="form-group" role="group" aria-label={messages.expenses.paidByLabel}>
+        <span className="label">{messages.expenses.paidByLabel}</span>
         <div className="flex flex-wrap gap-2 mb-2">
           {participants.map(p => (
             <button
@@ -927,7 +940,10 @@ export function ExpenseForm({
           <div className="space-y-2">
             <div className="auto-distribute-bar">
               <span className="text-xs text-[var(--text-secondary)]">
-                Split <strong className="font-mono">{formatAmount(totalAmount, activeCurrency)}</strong> equally among {payerCount}?
+                {messages.expenses.equalizePayersPrompt(
+                  formatAmount(totalAmount, activeCurrency),
+                  payerCount
+                )}
               </span>
               <button
                 type="button"
@@ -953,7 +969,7 @@ export function ExpenseForm({
                     onChange={e => setPayers(prev => ({ ...prev, [id]: e.target.value }))}
                     placeholder="0.00"
                     className="input flex-1 font-mono"
-                    aria-label={`Amount paid by ${p.name}`}
+                    aria-label={messages.expenses.payerAmountAria(p.name)}
                   />
                 </div>
               );
@@ -963,10 +979,10 @@ export function ExpenseForm({
               const lacking = roundCents(totalAmount - payerTotal);
               return (
                 <p className="text-xs text-[var(--muted)]">
-                  Payer total: <span className="font-mono">{formatAmount(payerTotal, activeCurrency)}</span> / <span className="font-mono">{formatAmount(totalAmount, activeCurrency)}</span>
+                  {messages.expenses.payerTotalLabel} <span className="font-mono">{formatAmount(payerTotal, activeCurrency)}</span> / <span className="font-mono">{formatAmount(totalAmount, activeCurrency)}</span>
                   {!isMonetaryZero(lacking) && (
-                    <span className="ml-2 font-mono text-[var(--danger)]">
-                      (lacking: {formatAmount(lacking, activeCurrency)})
+                    <span className="ml-2 font-mono text-[var(--danger-text)]">
+                      {messages.expenses.payerLacking(formatAmount(lacking, activeCurrency))}
                     </span>
                   )}
                   {isMonetaryZero(lacking) && (
@@ -979,8 +995,8 @@ export function ExpenseForm({
         )}
       </div>
 
-      <div className="form-group">
-        <span className="label">Split Type</span>
+      <div className="form-group" role="group" aria-label={messages.expenses.splitTypeLabelText}>
+        <span className="label">{messages.expenses.splitTypeLabelText}</span>
         <div className="split-type-toggle">
           {SPLIT_MODES.map(mode => (
             <button
@@ -1024,8 +1040,8 @@ export function ExpenseForm({
       )}
 
       {splitType !== 'itemized' && (
-        <div className="form-group">
-          <span className="label">Split Among</span>
+        <div className="form-group" role="group" aria-label={messages.expenses.splitAmongLabel}>
+          <span className="label">{messages.expenses.splitAmongLabel}</span>
           <div className="flex flex-wrap gap-2">
             {participants.map(p => (
               <button
@@ -1076,9 +1092,9 @@ export function ExpenseForm({
       {splitType === 'manual' && (
         <div className="form-group">
           <div className="flex items-center justify-between">
-            <span className="label">Manual Amounts</span>
-            <span className={`text-xs font-mono ${isMonetaryZero(remaining) ? 'text-[var(--success-text)]' : remaining < 0 ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>
-              Remaining: {formatAmount(remaining, activeCurrency)}
+            <span className="label">{messages.expenses.manualAmountsLabel}</span>
+            <span className={`text-xs font-mono ${isMonetaryZero(remaining) ? 'text-[var(--success-text)]' : remaining < 0 ? 'text-[var(--danger-text)]' : 'text-[var(--muted)]'}`}>
+              {messages.expenses.manualRemaining(formatAmount(remaining, activeCurrency))}
             </span>
           </div>
           <div className="space-y-2">
@@ -1098,7 +1114,7 @@ export function ExpenseForm({
                     }}
                     placeholder="0.00"
                     className="input font-mono"
-                    aria-label={`Amount for ${p.name}`}
+                    aria-label={messages.expenses.manualAmountAria(p.name)}
                   />
                 </div>
               </div>
@@ -1107,14 +1123,17 @@ export function ExpenseForm({
           {canAutoDistribute && (
             <div className="auto-distribute-bar">
               <span className="text-xs text-[var(--text-secondary)]">
-                Split remaining <strong className="font-mono">{formatAmount(remaining, activeCurrency)}</strong> equally among {splitParticipants.filter(p => !(parseFloat(manualAmounts[p.id] ?? '') > 0)).length} others?
+                {messages.expenses.manualAutoPrompt(
+                  formatAmount(remaining, activeCurrency),
+                  splitParticipants.filter(p => !(parseFloat(manualAmounts[p.id] ?? '') > 0)).length
+                )}
               </span>
               <button type="button" onClick={handleAutoDistribute} className="btn btn-ghost btn-sm">
                 {messages.receipt.applyButton}
               </button>
             </div>
           )}
-          {manualError && <p role="alert" className="text-xs text-[var(--danger)] mt-1">{manualError}</p>}
+          {manualError && <p role="alert" className="text-xs text-[var(--danger-text)] mt-1">{manualError}</p>}
         </div>
       )}
 
@@ -1133,7 +1152,7 @@ export function ExpenseForm({
       )}
 
       <button type="submit" className="btn btn-primary w-full">
-        {isEditing ? 'Save changes' : 'Add Expense'}
+        {isEditing ? messages.expenses.saveButton : messages.expenses.addButton}
       </button>
     </form>
   );

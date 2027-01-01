@@ -1,4 +1,12 @@
-import type { Event, Expense, Payment, ReceiptBreakdown, ReceiptItem } from './types';
+import type {
+  Event,
+  Expense,
+  Payment,
+  ReceiptBreakdown,
+  ReceiptItem,
+  SplitType,
+  User,
+} from './types';
 import { normalizeCurrency } from './currency';
 import { generateId } from './generateId';
 import { roundCents } from './money';
@@ -54,41 +62,99 @@ function sanitizeReceiptBreakdown(raw: unknown): ReceiptBreakdown | undefined {
   };
 }
 
-function sanitizeExpense(expense: Expense): Expense {
-  const next: Expense = { ...expense };
+const SPLIT_TYPES: readonly SplitType[] = ['equal', 'manual', 'percentage', 'itemized'];
 
-  if ('currency' in next) {
-    const currency = normalizeCurrency(next.currency);
-    if (currency) {
-      next.currency = currency;
-    } else {
-      delete next.currency;
-    }
-  }
-
-  if ('receiptBreakdown' in next && next.receiptBreakdown !== undefined) {
-    const sanitized = sanitizeReceiptBreakdown(next.receiptBreakdown);
-    if (sanitized) {
-      next.receiptBreakdown = sanitized;
-    } else {
-      delete next.receiptBreakdown;
-    }
-  }
-
-  return next;
+function invalidFile(): never {
+  throw new Error('Invalid file format');
 }
 
-function sanitizePayment(payment: Payment): Payment {
-  const next: Payment = { ...payment };
-  if ('currency' in next) {
-    const currency = normalizeCurrency(next.currency);
-    if (currency) {
-      next.currency = currency;
-    } else {
-      delete next.currency;
-    }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function stringOr(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim() !== '' ? value : fallback;
+}
+
+function parseParticipant(raw: unknown): User {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id === '' || typeof raw.name !== 'string') {
+    return invalidFile();
   }
-  return next;
+  return { id: raw.id, name: raw.name };
+}
+
+function parseShares(raw: unknown): { userId: string; amount: number }[] {
+  if (!Array.isArray(raw)) return invalidFile();
+  return raw.map(entry => {
+    if (!isRecord(entry) || typeof entry.userId !== 'string' || !isFiniteNumber(entry.amount)) {
+      return invalidFile();
+    }
+    return { userId: entry.userId, amount: entry.amount };
+  });
+}
+
+function parseExpense(raw: unknown): Expense {
+  if (!isRecord(raw) || !isFiniteNumber(raw.amount)) return invalidFile();
+
+  // Legacy single-payer exports stored `paidBy` as a bare user id.
+  const paidBy =
+    typeof raw.paidBy === 'string'
+      ? [{ userId: raw.paidBy, amount: raw.amount }]
+      : parseShares(raw.paidBy);
+  const splitType = SPLIT_TYPES.includes(raw.splitType as SplitType)
+    ? (raw.splitType as SplitType)
+    : 'manual';
+  const currency = normalizeCurrency(raw.currency);
+  const receiptBreakdown = sanitizeReceiptBreakdown(raw.receiptBreakdown);
+  const splitPercentages =
+    isRecord(raw.splitPercentages) && Object.values(raw.splitPercentages).every(isFiniteNumber)
+      ? (raw.splitPercentages as Record<string, number>)
+      : undefined;
+  // Only embedded images are accepted so an imported file cannot make the app
+  // fetch a remote URL.
+  const receiptImage =
+    typeof raw.receiptImage === 'string' && raw.receiptImage.startsWith('data:image/')
+      ? raw.receiptImage
+      : undefined;
+
+  return {
+    id: stringOr(raw.id, generateId()),
+    description: typeof raw.description === 'string' ? raw.description : '',
+    amount: raw.amount,
+    ...(currency ? { currency } : {}),
+    paidBy,
+    splitType,
+    splits: parseShares(raw.splits),
+    ...(receiptImage ? { receiptImage } : {}),
+    ...(receiptBreakdown ? { receiptBreakdown } : {}),
+    ...(splitPercentages ? { splitPercentages } : {}),
+    createdAt: isFiniteNumber(raw.createdAt) ? raw.createdAt : Date.now(),
+  };
+}
+
+function parsePayment(raw: unknown): Payment {
+  if (
+    !isRecord(raw) ||
+    typeof raw.from !== 'string' ||
+    typeof raw.to !== 'string' ||
+    !isFiniteNumber(raw.amount)
+  ) {
+    return invalidFile();
+  }
+  const currency = normalizeCurrency(raw.currency);
+  return {
+    id: stringOr(raw.id, generateId()),
+    from: raw.from,
+    to: raw.to,
+    amount: raw.amount,
+    ...(currency ? { currency } : {}),
+    ...(typeof raw.note === 'string' && raw.note !== '' ? { note: raw.note } : {}),
+    createdAt: isFiniteNumber(raw.createdAt) ? raw.createdAt : Date.now(),
+  };
 }
 
 export class EventExportService {
@@ -105,31 +171,27 @@ export class EventExportService {
 
   async import(file: File): Promise<Event> {
     const text = await file.text();
-    const data = JSON.parse(text);
+    const data: unknown = JSON.parse(text);
+    const raw = isRecord(data) ? data.event : undefined;
     if (
-      !data ||
-      !data.event ||
-      !data.event.name ||
-      !Array.isArray(data.event.participants) ||
-      !Array.isArray(data.event.expenses)
+      !isRecord(raw) ||
+      typeof raw.name !== 'string' ||
+      raw.name.trim() === '' ||
+      !Array.isArray(raw.participants) ||
+      !Array.isArray(raw.expenses)
     ) {
-      throw new Error('Invalid file format');
+      return invalidFile();
     }
-    const defaultCurrency = normalizeCurrency(data.event.defaultCurrency);
+    const defaultCurrency = normalizeCurrency(raw.defaultCurrency);
     const imported: Event = {
-      ...data.event,
       id: generateId(),
-      name: data.event.name,
-      expenses: data.event.expenses.map((ex: Expense) => sanitizeExpense(ex)),
-      payments: Array.isArray(data.event.payments)
-        ? data.event.payments.map((payment: Payment) => sanitizePayment(payment))
-        : [],
+      name: raw.name.trim(),
+      ...(defaultCurrency ? { defaultCurrency } : {}),
+      createdAt: isFiniteNumber(raw.createdAt) ? raw.createdAt : Date.now(),
+      participants: raw.participants.map(parseParticipant),
+      expenses: raw.expenses.map(parseExpense),
+      payments: Array.isArray(raw.payments) ? raw.payments.map(parsePayment) : [],
     };
-    if (defaultCurrency) {
-      imported.defaultCurrency = defaultCurrency;
-    } else {
-      delete imported.defaultCurrency;
-    }
     return imported;
   }
 }

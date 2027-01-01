@@ -133,6 +133,6 @@ export interface IReceiptScanner {
 // Dependency Inversion: Storage interface
 export interface IStorageService {
   load(): AppState | null;
-  save(state: AppState): void;
+  save(state: AppState): boolean;
   clear(): void;
 }

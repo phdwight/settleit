@@ -103,6 +103,55 @@ describe('ExpenseForm', () => {
     expect(screen.getByRole('button', { name: 'Percent' })).toBeInTheDocument();
   });
 
+  it('rejects negative manual amounts even when they add up, and trims the description', async () => {
+    const user = userEvent.setup();
+    const { onSubmitted } = renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), '  Taxi  ');
+    await user.type(screen.getByLabelText('Total Amount'), '100');
+    const paidBy = screen.getByRole('group', { name: 'Paid By' });
+    await user.click(within(paidBy).getByRole('button', { name: 'Alice' }));
+    await user.click(screen.getByRole('button', { name: 'Amount' }));
+    await user.type(screen.getByLabelText('Amount for Alice'), '-10');
+    await user.type(screen.getByLabelText('Amount for Bob'), '110');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(screen.getByText('Manual amounts cannot be negative.')).toBeInTheDocument();
+    expect(onSubmitted).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText('Amount for Alice'));
+    await user.clear(screen.getByLabelText('Amount for Bob'));
+    await user.type(screen.getByLabelText('Amount for Bob'), '100');
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    expect(getStoredExpenses()[0].description).toBe('Taxi');
+  });
+
+  it('opens a legacy single-payer expense for editing without crashing', () => {
+    const legacy = {
+      id: 'old-1',
+      description: 'Old dinner',
+      amount: 60,
+      paidBy: 'u2',
+      splitType: 'equal',
+      splits: [
+        { userId: 'u1', amount: 30 },
+        { userId: 'u2', amount: 30 },
+      ],
+      createdAt: 1,
+    } as unknown as AppState['events'][number]['expenses'][number];
+    localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+    render(
+      <AppProvider>
+        <ExpenseForm expense={legacy} />
+      </AppProvider>
+    );
+    const paidBy = screen.getByRole('group', { name: 'Paid By' });
+    expect(within(paidBy).getByRole('button', { name: 'Bob' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(paidBy).getByRole('button', { name: 'Alice' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('validates and submits a percentage split summing exactly to total', async () => {
     const user = userEvent.setup();
     const { onSubmitted } = renderWithApp();

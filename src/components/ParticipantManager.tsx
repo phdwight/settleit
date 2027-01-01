@@ -23,7 +23,7 @@ const BLOCK_MESSAGES = {
 } as const;
 
 export function ParticipantManager() {
-  const { participants, expenses, addParticipant, removeParticipant } = useApp();
+  const { participants, expenses, payments, addParticipant, removeParticipant } = useApp();
   const [name, setName] = useState('');
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
 
@@ -39,6 +39,9 @@ export function ParticipantManager() {
   const affectedExpenses = pendingParticipant
     ? expenses.filter(ex => ex.splits.some(s => s.userId === pendingParticipant.id)).length
     : 0;
+  const affectedPayments = pendingParticipant
+    ? payments.filter(p => p.from === pendingParticipant.id || p.to === pendingParticipant.id).length
+    : 0;
 
   const confirmRemove = () => {
     if (pendingRemoval) removeParticipant(pendingRemoval);
@@ -48,7 +51,7 @@ export function ParticipantManager() {
   return (
     <section className="card" aria-labelledby="participants-heading">
       <h2 id="participants-heading" className="section-title">
-        Participants
+        {messages.participants.heading}
         {participants.length > 0 && <span className="badge ml-2">{participants.length}</span>}
       </h2>
       <div className="flex gap-2 mb-4">
@@ -57,18 +60,18 @@ export function ParticipantManager() {
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleAdd()}
-          placeholder="Add participant name"
+          placeholder={messages.participants.namePlaceholder}
           className="input flex-1"
-          aria-label="Participant name"
+          aria-label={messages.participants.nameAria}
           maxLength={50}
         />
-        <button onClick={handleAdd} className="btn btn-primary" aria-label="Add participant">
+        <button onClick={handleAdd} className="btn btn-primary" aria-label={messages.participants.addAria}>
           <UserPlusIcon className="w-5 h-5" />
-          <span className="ml-1 hidden sm:inline">Add</span>
+          <span className="ml-1 hidden sm:inline">{messages.participants.addButton}</span>
         </button>
       </div>
       {participants.length === 0 ? (
-        <p className="empty-state">No participants yet. Add someone to get started!</p>
+        <p className="empty-state">{messages.participants.emptyState}</p>
       ) : (
         <ul className="space-y-2" role="list">
           {participants.map(p => {
@@ -86,7 +89,7 @@ export function ParticipantManager() {
                   onClick={() => setPendingRemoval(p.id)}
                   className="icon-btn icon-btn-danger disabled:opacity-40 disabled:cursor-not-allowed"
                   aria-label={
-                    blockReason ? BLOCK_MESSAGES[blockReason].hint : `Remove ${p.name}`
+                    blockReason ? BLOCK_MESSAGES[blockReason].hint : messages.participants.removeAria(p.name)
                   }
                   title={blockReason ? BLOCK_MESSAGES[blockReason].tooltip : undefined}
                   disabled={blocked}
@@ -105,9 +108,14 @@ export function ParticipantManager() {
         message={
           <>
             <p>{pendingParticipant && messages.participants.removeIntro(pendingParticipant.name)}</p>
-            {affectedExpenses > 0 ? (
+            {affectedExpenses > 0 || affectedPayments > 0 ? (
               <ul>
-                <li>{messages.participants.removeModifiedExpenses(affectedExpenses)}</li>
+                {affectedExpenses > 0 && (
+                  <li>{messages.participants.removeModifiedExpenses(affectedExpenses)}</li>
+                )}
+                {affectedPayments > 0 && (
+                  <li>{messages.participants.removeDeletedPayments(affectedPayments)}</li>
+                )}
                 <li>{messages.participants.removeDebtsNote}</li>
               </ul>
             ) : (

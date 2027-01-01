@@ -169,7 +169,7 @@ describe('EventManager', () => {
       '0 people · 0 expenses · JPY'
     );
     expect(screen.getByText('Legacy Dinner').closest('button')).toHaveTextContent(
-      /^Legacy Dinner1 people · 1 expenses$/
+      /^Legacy Dinner1 person · 1 expense$/
     );
     expect(screen.getByText('Old Event').closest('button')).toHaveTextContent(
       '0 people · 0 expenses · USD'

@@ -61,6 +61,24 @@ describe('messages', () => {
       );
     });
 
+    it('pluralizes deleted payments correctly', () => {
+      expect(messages.participants.removeDeletedPayments(1)).toBe(
+        '1 recorded payment involving them will be deleted.'
+      );
+      expect(messages.participants.removeDeletedPayments(0)).toBe(
+        '0 recorded payments involving them will be deleted.'
+      );
+      expect(messages.participants.removeDeletedPayments(3)).toBe(
+        '3 recorded payments involving them will be deleted.'
+      );
+    });
+
+    it('pluralizes the event card summary', () => {
+      expect(messages.events.cardMeta(1, 1)).toBe('1 person · 1 expense');
+      expect(messages.events.cardMeta(0, 0)).toBe('0 people · 0 expenses');
+      expect(messages.events.cardMeta(3, 2)).toBe('3 people · 2 expenses');
+    });
+
     it('pluralizes modified expenses correctly', () => {
       expect(messages.participants.removeModifiedExpenses(1)).toBe(
         '1 other expense will be updated to drop their share.'

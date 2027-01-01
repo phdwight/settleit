@@ -61,7 +61,7 @@ export class DebtSimplifier {
     payments: Payment[],
     currency?: string
   ): Debt[] {
-    if (!participants?.length || !expenses?.length) return [];
+    if (!participants?.length || (!expenses?.length && !payments?.length)) return [];
     // Compute net balance for each user (positive = owed money, negative = owes money)
     const balance: Record<string, number> = {};
     participants.forEach(p => { balance[p.id] = 0; });

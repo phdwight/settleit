@@ -15,7 +15,23 @@ describe('DebtSimplifier', () => {
   });
 
   it('returns empty array with no participants', () => {
-    expect(simplifier.simplify([], [])).toEqual([]);
+    const expense: Expense = {
+      id: '1',
+      description: 'Dinner',
+      amount: 100,
+      paidBy: [{ userId: 'alice', amount: 100 }],
+      splitType: 'equal',
+      splits: [{ userId: 'alice', amount: 50 }, { userId: 'bob', amount: 50 }],
+      createdAt: 1,
+    };
+    expect(simplifier.simplify([expense], [])).toEqual([]);
+  });
+
+  it('treats a payment left behind after its expense was deleted as owed back', () => {
+    const payments: Payment[] = [{ id: 'p1', from: 'bob', to: 'alice', amount: 50, createdAt: 2 }];
+    expect(simplifier.simplify([], users.slice(0, 2), payments)).toEqual([
+      { from: 'alice', to: 'bob', amount: 50 },
+    ]);
   });
 
   it('computes simple two-person debt', () => {
@@ -216,12 +232,14 @@ describe('DebtSimplifier', () => {
       totalSpent: 0,
       expenses: [],
       payments: [payments[1]],
-      debts: [],
+      // A payment with no expense behind it is owed back to the sender.
+      debts: [{ from: 'alice', to: 'bob', amount: 500, currency: 'JPY' }],
     });
 
     expect(simplifier.simplify(expenses, users.slice(0, 2), payments, 'PHP')).toEqual([
       { from: 'bob', to: 'alice', amount: 300, currency: 'PHP' },
       { from: 'alice', to: 'bob', amount: 50, currency: 'USD' },
+      { from: 'alice', to: 'bob', amount: 500, currency: 'JPY' },
     ]);
   });
 
