@@ -41,6 +41,12 @@ export function Sheet({ open, title, onClose, children }: SheetProps) {
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       const current = document.activeElement;
+      // Focus falls to <body> when the focused control unmounts; pull it back in.
+      if (!sheet.contains(current)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
       if (e.shiftKey && (current === first || current === sheet)) {
         e.preventDefault();
         last.focus();

@@ -211,9 +211,11 @@ export function ExpenseForm({
   };
 
   const toggleParticipant = (id: string) => {
-    setSelectedParticipants(prev =>
-      prev.includes(id) ? prev.filter(p => p !== id) : [...prev, id]
-    );
+    setSelectedParticipants(prev => {
+      // An empty selection means "everyone", so the first tap deselects that person.
+      const base = prev.length === 0 ? participants.map(p => p.id) : prev;
+      return base.includes(id) ? base.filter(p => p !== id) : [...base, id];
+    });
   };
 
   const runScan = async (imageDataUrl: string, config: ReceiptScannerConfig) => {

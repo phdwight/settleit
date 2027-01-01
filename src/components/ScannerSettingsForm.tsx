@@ -58,7 +58,11 @@ export function ScannerSettingsForm({
       apiKey: trimmedKey,
       model: model.trim() || DEFAULT_VISION_MODELS[provider],
     };
-    saveScannerConfig(nextConfig);
+    if (!saveScannerConfig(nextConfig)) {
+      setError(messages.scanner.saveFailedError);
+      setStatus('');
+      return;
+    }
     setStatus(messages.scanner.savedStatus);
     onSaved?.(nextConfig);
   };

@@ -86,12 +86,13 @@ export function subscribeScannerConfig(listener: () => void): () => void {
   };
 }
 
-export function saveScannerConfig(config: ReceiptScannerConfig): void {
-  if (typeof window === 'undefined') return;
+/** Returns false when the settings could not be written to localStorage. */
+export function saveScannerConfig(config: ReceiptScannerConfig): boolean {
+  if (typeof window === 'undefined') return false;
   const apiKey = config.apiKey.trim();
   if (!apiKey) {
     clearScannerConfig();
-    return;
+    return true;
   }
   const normalized: ReceiptScannerConfig = {
     provider: config.provider,
@@ -101,9 +102,10 @@ export function saveScannerConfig(config: ReceiptScannerConfig): void {
   try {
     localStorage.setItem(SCANNER_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
-    // Storage full or unavailable - silently fail
+    return false;
   }
   notifyListeners();
+  return true;
 }
 
 export function clearScannerConfig(): void {

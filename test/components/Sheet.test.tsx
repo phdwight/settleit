@@ -13,6 +13,7 @@ function Harness({ preferred }: { preferred: boolean }) {
         {preferred ? <input aria-label="Name" data-autofocus /> : <input aria-label="Name" />}
         <button>Save</button>
       </Sheet>
+      <button>Behind</button>
     </>
   );
 }
@@ -41,5 +42,27 @@ describe('Sheet', () => {
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus();
+  });
+
+  it('pulls Tab back into the sheet after the focused control disappears', async () => {
+    function Vanishing() {
+      const [shown, setShown] = React.useState(true);
+      return (
+        <>
+          <Sheet open title="Form" onClose={() => {}}>
+            {shown && <button onClick={() => setShown(false)}>Remove me</button>}
+            <button>Save</button>
+          </Sheet>
+          <button>Behind</button>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Vanishing />);
+    await user.click(screen.getByRole('button', { name: 'Remove me' }));
+    expect(document.body).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
   });
 });

@@ -305,6 +305,8 @@ export const messages = {
     savedStatus: 'Scanner settings saved locally.',
     clearedStatus: 'API key removed from this device.',
     missingKeyError: 'Please enter an API key.',
+    saveFailedError:
+      'Scanner settings could not be saved: this browser’s storage is full or unavailable.',
     apiKeyRequiredNotice:
       'To use receipt upload and automatic scanning, enter your OpenAI or Google Gemini API key.',
     setupApiKeyButton: 'Enter API key',

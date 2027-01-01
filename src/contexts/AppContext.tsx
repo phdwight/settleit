@@ -236,9 +236,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY) return;
+      // `key` is null when another tab cleared all of localStorage.
+      if (event.key !== null && event.key !== STORAGE_KEY) return;
       const saved = storage.load();
-      if (saved) dispatch({ type: 'SYNC_EVENTS', payload: saved.events });
+      if (saved) {
+        dispatch({ type: 'SYNC_EVENTS', payload: saved.events });
+      } else if (event.key === null || event.newValue === null) {
+        dispatch({ type: 'SYNC_EVENTS', payload: [] });
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);

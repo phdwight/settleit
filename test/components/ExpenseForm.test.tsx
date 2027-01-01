@@ -140,6 +140,28 @@ describe('ExpenseForm', () => {
     expect(onSubmitted).not.toHaveBeenCalled();
   });
 
+  it('excludes the tapped person from Split Among when everyone starts selected', async () => {
+    const user = userEvent.setup();
+    renderWithApp();
+
+    await user.type(screen.getByLabelText('Description'), 'Cab');
+    await user.type(screen.getByLabelText('Total Amount'), '30');
+    await user.click(
+      within(screen.getByRole('group', { name: 'Paid By' })).getByRole('button', { name: 'Alice' })
+    );
+    const splitAmong = screen.getByRole('group', { name: 'Split Among' });
+    await user.click(within(splitAmong).getByRole('button', { name: 'Carol' }));
+    expect(within(splitAmong).getByRole('button', { name: 'Alice' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(splitAmong).getByRole('button', { name: 'Bob' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(splitAmong).getByRole('button', { name: 'Carol' })).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Add Expense' }));
+    expect(getStoredExpenses()[0].splits).toEqual([
+      { userId: 'u1', amount: 15 },
+      { userId: 'u2', amount: 15 },
+    ]);
+  });
+
   it('opens a legacy single-payer expense for editing without crashing', () => {
     const legacy = {
       id: 'old-1',

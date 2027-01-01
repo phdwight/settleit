@@ -58,4 +58,17 @@ describe('Home page', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Your Events')).toBeInTheDocument();
   });
+
+  it('drops its events when another tab clears all data', () => {
+    renderHome({ events: [makeEvent('e1', 'One')], activeEventId: 'e1' });
+    expect(screen.getByRole('heading', { name: 'One' })).toBeInTheDocument();
+
+    act(() => {
+      localStorage.clear();
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+
+    expect(screen.getByText('Your Events')).toBeInTheDocument();
+    expect(screen.queryByText('One')).not.toBeInTheDocument();
+  });
 });
