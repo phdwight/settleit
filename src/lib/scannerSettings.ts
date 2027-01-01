@@ -8,6 +8,13 @@ export const DEFAULT_VISION_MODELS: Record<VisionProvider, string> = {
   anthropic: 'claude-opus-5-6',
 };
 
+/** Where a user creates (and sets up billing for) an API key with each provider. */
+export const API_KEY_URLS: Record<VisionProvider, string> = {
+  gemini: 'https://aistudio.google.com/apikey',
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://platform.claude.com/settings/keys',
+};
+
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedSnapshot: ReceiptScannerConfig | null = null;
