@@ -561,6 +561,11 @@ body {
   color: var(--primary);
 }
 
+/* The default focus ring is the banner's own colour; use the text colour instead. */
+.install-banner .btn:focus-visible {
+  outline-color: var(--primary-text);
+}
+
 .font-mono { font-family: 'JetBrains Mono', monospace; }
 
 /* =========================================
