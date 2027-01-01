@@ -57,6 +57,28 @@ describe('ScannerSettingsForm', () => {
     expect(keyInput).toHaveValue('');
   });
 
+  it('links to the selected provider\'s API key page and follows the provider choice', async () => {
+    const user = userEvent.setup();
+    render(<ScannerSettingsForm />);
+
+    const geminiLink = screen.getByRole('link', { name: /Get your Google Gemini API key/ });
+    expect(geminiLink).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
+    expect(geminiLink).toHaveAttribute('target', '_blank');
+    expect(geminiLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
+    expect(screen.getByRole('link', { name: /Get your OpenAI API key/ })).toHaveAttribute(
+      'href',
+      'https://platform.openai.com/api-keys'
+    );
+
+    await user.click(screen.getByRole('radio', { name: 'Anthropic Claude' }));
+    expect(screen.getByRole('link', { name: /Get your Anthropic Claude API key/ })).toHaveAttribute(
+      'href',
+      'https://platform.claude.com/settings/keys'
+    );
+  });
+
   it('offers Anthropic Claude, switches to its default model, and saves it', async () => {
     const user = userEvent.setup();
     render(<ScannerSettingsForm />);

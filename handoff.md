@@ -82,7 +82,7 @@ src/
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (settleit-v12: shell + bundle precache, SKIP_WAITING updates)
+  sw.js             Service worker (settleit-v13: shell + bundle precache, SKIP_WAITING updates)
   manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
   icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
@@ -112,6 +112,7 @@ AppState = { events: Event[]; activeEventId: string | null }
 ### Receipt scanning (BYOK AI Vision)
 
 - [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) implements `IReceiptScanner` using native `fetch` against **Google Gemini** (`generativelanguage.googleapis.com`, default `gemini-3.8-flash`), **OpenAI** (`api.openai.com/v1/chat/completions`, default `gpt-4o-mini`), or **Anthropic** (`api.anthropic.com/v1/messages`, default `claude-opus-5-6`, JSON-schema structured output, sent with `anthropic-dangerous-direct-browser-access: true` because the request comes straight from the browser; any `stop_reason` other than `end_turn` is discarded as an invalid response).
+- [`ScannerSettingsForm`](src/components/ScannerSettingsForm.tsx) shows a "Get your … API key" link under the key field that follows the selected provider (`API_KEY_URLS` in [`scannerSettings`](src/lib/scannerSettings.ts)) and opens in a new tab.
 - API keys and model preferences live in `localStorage` under `settleit_scanner_config` via [`scannerSettings`](src/lib/scannerSettings.ts) (subscribed via [`useScannerConfig`](src/hooks/useScannerConfig.ts)) — intentionally separate from `settleit_state` so keys are never included in exported event JSON.
 - Uploaded receipts are downscaled twice: `800px / 0.6` for `localStorage` storage and `1600px / 0.85` in memory for OCR/vision clarity.
 - [`receiptValidation`](src/lib/receiptValidation.ts) enforces that items + tax equal the expense total, tax is non-negative, every non-zero item has at least one assignee, and percentages total 100%.
@@ -139,7 +140,7 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v12`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v13`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
 - [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
 - [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 
@@ -207,7 +208,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
-- `npm test` — Jest (currently 31 suites / 313 tests). Add `--coverage`
+- `npm test` — Jest (currently 31 suites / 314 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 

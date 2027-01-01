@@ -295,6 +295,8 @@ export const messages = {
     } as Record<VisionProvider, string>,
     apiKeyLabel: 'API key',
     apiKeyPlaceholder: (providerName: string) => `Enter ${providerName} API key`,
+    getKeyLink: (providerName: string) => `Get your ${providerName} API key`,
+    getKeyLinkNewTab: '(opens in a new tab)',
     showKey: 'Show key',
     hideKey: 'Hide key',
     modelLabel: 'Model',
