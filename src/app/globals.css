@@ -406,6 +406,12 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* A long name may wrap inside the chip; the amount never breaks mid-number. */
+.split-chip > .font-mono {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* =========================================
    Debt summary
    ========================================= */
@@ -580,8 +586,8 @@ body {
   height: 1.25rem;
   padding: 0;
   font-size: 0.625rem;
-  background: var(--danger);
-  color: white;
+  background: #dc2626;
+  color: #ffffff;
   border-radius: 9999px;
   display: flex;
   align-items: center;
@@ -1070,6 +1076,7 @@ body {
 }
 
 .install-dismiss-btn:hover {
+  color: var(--primary-text);
   background-color: rgba(255, 255, 255, 0.16);
 }
 
