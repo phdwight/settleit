@@ -438,6 +438,9 @@ export function ExpenseForm({
     setScanStatus('');
     setScanError('');
     setError('');
+    // The unreadable verdict was about the old set of photos. Clearing it also
+    // keeps the next photo an addition, even when only one photo is left.
+    if (unreadableState === 'prompt') setUnreadableState('none');
     updatePhotos(photosRef.current.filter((_, i) => i !== index));
   };
 

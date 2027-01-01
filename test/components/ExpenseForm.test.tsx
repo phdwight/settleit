@@ -375,6 +375,47 @@ describe('ExpenseForm', () => {
       }
     });
 
+    it('keeps the good photo when one of two unreadable photos is removed and retaken', async () => {
+      const restoreImage = mockImageProcessing();
+      distinctImages();
+      saveScannerConfig({ provider: 'gemini', apiKey: 'k', model: '' });
+      const scanner = {
+        scan: jest
+          .fn()
+          .mockRejectedValueOnce(new ReceiptScanError('unreadableReceipt'))
+          .mockResolvedValue(okScan),
+      };
+      try {
+        const user = userEvent.setup();
+        localStorage.setItem('settleit_state', JSON.stringify(SEEDED_STATE));
+        render(
+          <AppProvider>
+            <ExpenseForm scanner={scanner} />
+          </AppProvider>
+        );
+        const fileInput = screen.getByLabelText('Receipt (optional)');
+        await user.upload(fileInput, [photo('top.jpg'), photo('blurry.jpg')]);
+        expect(await screen.findByText(/To retake an unclear photo/)).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Remove receipt photo 2 of 2' }));
+        // One photo left, but this is not the "retake the only photo" case.
+        expect(screen.getByRole('button', { name: 'Add another photo' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Retake photo' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Recapture' })).not.toBeInTheDocument();
+
+        await user.upload(fileInput, photo('sharp.jpg'));
+        expect(await screen.findByAltText('Receipt photo 2 of 2')).toBeInTheDocument();
+        expect(screen.getByAltText('Receipt photo 1 of 2')).toHaveAttribute('src', 'data:image/jpeg;base64,img1');
+        await waitFor(() => expect(scanner.scan).toHaveBeenCalledTimes(2));
+        expect(scanner.scan.mock.calls[1][0]).toEqual([
+          'data:image/jpeg;base64,img2',
+          'data:image/jpeg;base64,img6',
+        ]);
+      } finally {
+        restoreImage();
+      }
+    });
+
     it('replaces the photos when recapturing an unreadable receipt', async () => {
       const restoreImage = mockImageProcessing();
       distinctImages();
