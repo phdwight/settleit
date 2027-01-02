@@ -2,8 +2,9 @@
 
 import { useId, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
-import { ArrowRightIcon, CheckCircleIcon, ShareIcon, TrashIcon } from '@/components/icons';
+import { ArrowRightIcon, CheckCircleIcon, EnvelopeIcon, ShareIcon, TrashIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { PersonEmailList } from '@/components/PersonEmailList';
 import { PersonItemBreakdown } from '@/components/PersonItemBreakdown';
 import { Sheet } from '@/components/Sheet';
 import { formatAmount, getCurrencyInfo, normalizeCurrency } from '@/lib/currency';
@@ -40,6 +41,7 @@ export function DebtSummary() {
   const [payNote, setPayNote] = useState('');
   const [payError, setPayError] = useState('');
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null);
+  const [emailing, setEmailing] = useState(false);
   const [shareResult, setShareResult] = useState<{
     outcome: 'copied' | 'failed';
     text: string;
@@ -273,6 +275,12 @@ export function DebtSummary() {
           />
         </>
       )}
+      {participants.length > 0 && (
+        <button type="button" onClick={() => setEmailing(true)} className="btn btn-ghost w-full">
+          <EnvelopeIcon className="w-4 h-4" />
+          {messages.email.button}
+        </button>
+      )}
     </div>
   );
 
@@ -369,6 +377,10 @@ export function DebtSummary() {
         }}
         onCancel={() => setDeletingPaymentId(null)}
       />
+
+      <Sheet open={emailing} title={messages.email.sheetTitle} onClose={() => setEmailing(false)}>
+        <PersonEmailList />
+      </Sheet>
 
       <Sheet
         open={settling !== null}

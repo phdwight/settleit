@@ -52,6 +52,15 @@ export const messages = {
       'Your latest changes could not be saved: this browser’s storage is full or unavailable. Export your events, then delete old events or receipt images to free up space.',
   },
 
+  welcome: {
+    ariaLabel: 'Welcome to Settle.It',
+    headline: 'Split bills,',
+    headlineEnd: 'not friendships.',
+    body: 'Add who came and what was spent. Settle.It works out who owes whom.',
+    cta: 'Create your first event',
+    sampleNames: ['Sam', 'Alex', 'Jordan'],
+    sampleShare: '$145.00',
+  },
   events: {
     heading: 'Your Events',
     newEvent: 'New event',
@@ -354,6 +363,9 @@ export const messages = {
 
   more: {
     heading: 'More',
+    /** The release number (semantic versioning) and, when known, when it was built. */
+    version: (appVersion?: string, build?: string) =>
+      [appVersion && `v${appVersion}`, build && `build ${build}`].filter(Boolean).join(' · '),
     clearButton: 'Clear all data',
     clearTitle: 'Clear all data?',
     clearConfirm: 'Clear everything',
@@ -417,6 +429,29 @@ export const messages = {
     title: (eventName: string) => `${eventName}: who owes whom`,
     debtLine: (from: string, to: string, amount: string) => `${from} owes ${to} ${amount}`,
     totalSpent: (amount: string) => `Total spent: ${amount}`,
+  },
+
+  email: {
+    button: 'Email each person',
+    sheetTitle: 'Email each person',
+    intro:
+      'Opens your email app with that person\u2019s summary ready to send. Addresses are optional; they are saved with this event on this device and included if you export it.',
+    addressLabel: (name: string) => `Email address for ${name}`,
+    addressPlaceholder: 'Email address',
+    invalidAddress: 'Enter a valid email address, or leave it empty.',
+    open: 'Open email',
+    openAria: (name: string) => `Open email to ${name} with their summary`,
+    subject: (eventName: string) => `${eventName}: your summary`,
+    greeting: (name: string) => `Hi ${name},`,
+    opening: (eventName: string) => `Here is your summary for ${eventName}.`,
+    share: (amount: string) => `Your share: ${amount}`,
+    paid: (amount: string) => `You paid: ${amount}`,
+    paymentsSent: (amount: string) => `Payments you sent: ${amount}`,
+    paymentsReceived: (amount: string) => `Payments you received: ${amount}`,
+    youOwe: (to: string, amount: string) => `You owe ${to} ${amount}`,
+    owesYou: (from: string, amount: string) => `${from} owes you ${amount}`,
+    settled: 'You are settled up.',
+    nothingToSettle: 'You have nothing to pay or collect.',
   },
 
   settlements: {

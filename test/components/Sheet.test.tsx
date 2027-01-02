@@ -65,4 +65,26 @@ describe('Sheet', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
   });
+
+  it('hands focus to the page when the button that opened it is gone on close', async () => {
+    function Vanishing() {
+      const [open, setOpen] = React.useState(false);
+      const [done, setDone] = React.useState(false);
+      return (
+        <main id="main-content" tabIndex={-1}>
+          {!done && <button onClick={() => setOpen(true)}>Open</button>}
+          <Sheet open={open} title="Form" onClose={() => setOpen(false)}>
+            <button onClick={() => { setDone(true); setOpen(false); }}>Save</button>
+          </Sheet>
+        </main>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Vanishing />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
 });

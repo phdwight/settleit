@@ -99,6 +99,54 @@ describe('AppContext reducer', () => {
     });
   });
 
+  describe('SET_PARTICIPANT_EMAIL', () => {
+    const state: AppState = {
+      events: [
+        makeEvent({
+          participants: [
+            { id: 'u1', name: 'Alice' },
+            { id: 'u2', name: 'Bob', email: 'bob@example.com' },
+          ],
+        }),
+      ],
+      activeEventId: 'evt-1',
+    };
+
+    it('sets and replaces one participant\'s email without touching the others', () => {
+      const withAlice = reducer(state, {
+        type: 'SET_PARTICIPANT_EMAIL',
+        payload: { id: 'u1', email: 'alice@example.com' },
+      });
+      expect(withAlice.events[0].participants).toEqual([
+        { id: 'u1', name: 'Alice', email: 'alice@example.com' },
+        { id: 'u2', name: 'Bob', email: 'bob@example.com' },
+      ]);
+
+      const changed = reducer(withAlice, {
+        type: 'SET_PARTICIPANT_EMAIL',
+        payload: { id: 'u2', email: 'robert@example.com' },
+      });
+      expect(changed.events[0].participants[1]).toEqual({
+        id: 'u2',
+        name: 'Bob',
+        email: 'robert@example.com',
+      });
+    });
+
+    it('removes the field when the email is cleared', () => {
+      const cleared = reducer(state, { type: 'SET_PARTICIPANT_EMAIL', payload: { id: 'u2' } });
+      expect(cleared.events[0].participants[1]).toEqual({ id: 'u2', name: 'Bob' });
+      expect('email' in cleared.events[0].participants[1]).toBe(false);
+    });
+
+    it('does nothing if no active event', () => {
+      const idle = { ...state, activeEventId: null };
+      expect(
+        reducer(idle, { type: 'SET_PARTICIPANT_EMAIL', payload: { id: 'u1', email: 'a@b.co' } })
+      ).toBe(idle);
+    });
+  });
+
   describe('ADD_EXPENSE', () => {
     it('adds expense to active event', () => {
       const state: AppState = { events: [makeEvent()], activeEventId: 'evt-1' };

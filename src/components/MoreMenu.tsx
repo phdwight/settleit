@@ -109,7 +109,10 @@ export function MoreMenu({ onEventCreated, onEventImported }: MoreMenuProps) {
       </div>
 
       <p className="text-center text-[10px] text-[var(--muted)] mt-6">
-        v{process.env.NEXT_PUBLIC_BUILD_VERSION}
+        {messages.more.version(
+          process.env.NEXT_PUBLIC_APP_VERSION,
+          process.env.NEXT_PUBLIC_BUILD_VERSION
+        )}
       </p>
 
       <ConfirmDialog

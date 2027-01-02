@@ -17,6 +17,10 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
   const { expenses, participants, removeExpense } = useApp();
   const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
   const receiptOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const openReceipt = (image: string, opener: HTMLButtonElement) => {
+    receiptOpenerRef.current = opener;
+    setViewingReceipt(image);
+  };
   const closeReceipt = () => {
     setViewingReceipt(null);
     receiptOpenerRef.current?.focus();
@@ -162,13 +166,9 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
               {(() => {
                 const images = getReceiptImages(expense);
                 if (images.length === 0) return null;
-                const open = (image: string) => (e: React.MouseEvent<HTMLButtonElement>) => {
-                  receiptOpenerRef.current = e.currentTarget;
-                  setViewingReceipt(image);
-                };
                 if (images.length === 1) {
                   return (
-                    <button type="button" className="mt-2 receipt-thumb" onClick={open(images[0])}>
+                    <button type="button" className="mt-2 receipt-thumb" onClick={e => openReceipt(images[0], e.currentTarget)}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={images[0]} alt={messages.expenses.receiptAlt} className="receipt-thumb-img" />
                       <span className="text-xs text-[var(--muted)]">{messages.expenses.viewReceipt}</span>
@@ -182,7 +182,7 @@ export function ExpenseList({ onEdit }: ExpenseListProps) {
                         key={index}
                         type="button"
                         className="receipt-thumb"
-                        onClick={open(image)}
+                        onClick={e => openReceipt(image, e.currentTarget)}
                         aria-label={messages.expenses.viewReceiptPhoto(index + 1, images.length)}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}

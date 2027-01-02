@@ -16,7 +16,7 @@ import { messages } from '@/lib/messages';
 import type { Expense } from '@/lib/types';
 
 export default function Home() {
-  const { activeEvent, currencySummaries } = useApp();
+  const { activeEvent, currencySummaries, events, initialized } = useApp();
   const [tab, setTab] = useState<NavTab>('summary');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -35,16 +35,24 @@ export default function Home() {
 
   // No active event: show the events list. The FAB creates a new event.
   if (!activeEvent) {
+    // First run: the welcome banner's button is the one create action, so the fixed
+    // + bar stays out of its way (it would cover the button on short screens).
+    const firstRun = initialized && events.length === 0;
     return (
       <>
-        <EventManager onEventImported={() => { setSheetOpen(false); setTab('summary'); }} />
-        <BottomNav
-          active="summary"
-          onSelect={() => {}}
-          hideTabs
-          onAdd={() => setSheetOpen(true)}
-          addLabel={messages.events.newEvent}
+        <EventManager
+          onEventImported={() => { setSheetOpen(false); setTab('summary'); }}
+          onCreateEvent={() => setSheetOpen(true)}
         />
+        {!firstRun && (
+          <BottomNav
+            active="summary"
+            onSelect={() => {}}
+            hideTabs
+            onAdd={() => setSheetOpen(true)}
+            addLabel={messages.events.newEvent}
+          />
+        )}
         <Sheet open={sheetOpen} title={messages.events.newEvent} onClose={() => setSheetOpen(false)}>
           <NewEventForm onSubmitted={() => { setSheetOpen(false); setTab('people'); }} />
         </Sheet>

@@ -10,6 +10,7 @@ import type {
 import { normalizeCurrency } from './currency';
 import { generateId } from './generateId';
 import { roundCents } from './money';
+import { normalizeEmail } from './personEmail';
 import { MAX_RECEIPT_PHOTOS } from './receiptImages';
 
 export interface ExportData {
@@ -85,7 +86,8 @@ function parseParticipant(raw: unknown): User {
   if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id === '' || typeof raw.name !== 'string') {
     return invalidFile();
   }
-  return { id: raw.id, name: raw.name };
+  const email = normalizeEmail(raw.email);
+  return { id: raw.id, name: raw.name, ...(email ? { email } : {}) };
 }
 
 function parseShares(raw: unknown): { userId: string; amount: number }[] {

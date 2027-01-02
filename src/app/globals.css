@@ -1,4 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz%2Cwdth%2Cwght@12..96%2C75%2C800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+/* Keep the commas in the font URL above written as %2C: with literal commas
+   the production build drops this whole import, silently, and every web font
+   with it. See lessons/font-import-url-commas.md. */
 @import "tailwindcss";
 
 /* =========================================
@@ -1909,3 +1912,158 @@ body {
 }
 
 .sheet:focus { outline: none; }
+
+/* =========================================
+   Welcome banner (empty events screen)
+   ========================================= */
+/* A brand panel: the same red, paper and ink in the light and dark themes.
+   The high-contrast theme swaps them for its own black, white and yellow. */
+.welcome-banner {
+  --welcome-bg: #c0392b;
+  --welcome-ink: #ffffff;
+  --welcome-slice-a: #f4b8ae;
+  --welcome-slice-b: #f8fafc;
+  --welcome-slice-c: #0f172a;
+  --welcome-slice-ink: #0f172a;
+  --welcome-slice-c-ink: #ffffff;
+  --welcome-dots: rgba(15, 23, 42, 0.5);
+  --welcome-cta-bg: #ffffff;
+  --welcome-cta-ink: #8f2317;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border-radius: var(--radius);
+  background: var(--welcome-bg);
+  color: var(--welcome-ink);
+  overflow: hidden;
+}
+
+[data-theme="high-contrast"] .welcome-banner {
+  --welcome-bg: #000000;
+  --welcome-ink: #ffffff;
+  --welcome-slice-a: #ffff00;
+  --welcome-slice-b: #ffffff;
+  --welcome-slice-c: #000000;
+  --welcome-slice-ink: #000000;
+  --welcome-slice-c-ink: #ffffff;
+  --welcome-dots: rgba(255, 255, 255, 0.6);
+  --welcome-cta-bg: #ffff00;
+  --welcome-cta-ink: #000000;
+  border: 2px solid #ffffff;
+}
+
+.welcome-pie {
+  /* Capped by screen height so the button stays in reach on short phones. */
+  width: min(100%, 15rem, 26dvh);
+  height: auto;
+  overflow: visible;
+}
+
+/* The shadow disc takes its dotted fill from the pattern, via its fill attribute. */
+.welcome-pie pattern circle { fill: var(--welcome-dots); }
+
+.welcome-slice path { stroke: none; }
+.welcome-slice-a { transform: translate(-6.5px, -3.75px); }
+.welcome-slice-b { transform: translate(6.5px, -3.75px); }
+.welcome-slice-c { transform: translate(0, 7.5px); }
+.welcome-slice-a path { fill: var(--welcome-slice-a); }
+.welcome-slice-b path { fill: var(--welcome-slice-b); }
+.welcome-slice-c path { fill: var(--welcome-slice-c); }
+[data-theme="high-contrast"] .welcome-slice-c path { stroke: #ffffff; stroke-width: 2; }
+
+.welcome-slice text {
+  font-family: 'JetBrains Mono', monospace;
+  text-anchor: middle;
+  fill: var(--welcome-slice-ink);
+}
+.welcome-slice-c text { fill: var(--welcome-slice-c-ink); }
+.welcome-slice-name {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.welcome-slice-amount { font-size: 15px; font-weight: 500; }
+
+.welcome-headline {
+  align-self: stretch;
+  font-family: 'Bricolage Grotesque', 'Inter', system-ui, -apple-system, sans-serif;
+  font-stretch: 75%;
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: -0.01em;
+}
+.welcome-headline-big {
+  display: block;
+  font-size: clamp(3.25rem, 19vw, 5rem);
+  text-transform: uppercase;
+}
+.welcome-headline-small {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: clamp(1.75rem, 9vw, 2.375rem);
+  line-height: 1;
+}
+
+.welcome-text {
+  align-self: stretch;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.welcome-cta {
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.75rem 1.25rem;
+  border-radius: calc(var(--radius) - 0.25rem);
+  border: 2px solid var(--welcome-cta-bg);
+  background: var(--welcome-cta-bg);
+  color: var(--welcome-cta-ink);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.welcome-cta:active { transform: scale(0.98); }
+.welcome-cta:focus-visible {
+  outline: 3px solid var(--welcome-ink);
+  outline-offset: 3px;
+}
+
+/* The pie splits, the words rise, then the button arrives and pulses twice.
+   Everything ends within five seconds and is skipped for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-slice { animation: welcome-split 0.7s cubic-bezier(0.34, 1.4, 0.64, 1) 0.35s backwards; }
+  .welcome-slice text { animation: welcome-fade 0.4s ease 0.9s backwards; }
+  .welcome-pie-shadow { animation: welcome-fade 0.5s ease 0.8s backwards; }
+  .welcome-headline { animation: welcome-rise 0.5s ease 0.55s backwards; }
+  .welcome-text { animation: welcome-rise 0.5s ease 0.8s backwards; }
+  .welcome-cta {
+    animation:
+      welcome-rise 0.45s ease 1.05s backwards,
+      welcome-pulse 1.4s ease-out 1.6s 2;
+  }
+}
+
+@keyframes welcome-split {
+  from { transform: translate(0, 0); }
+}
+
+@keyframes welcome-fade {
+  from { opacity: 0; }
+}
+
+@keyframes welcome-rise {
+  from { opacity: 0; transform: translateY(0.75rem); }
+}
+
+@keyframes welcome-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--welcome-cta-bg) 70%, transparent); }
+  100% { box-shadow: 0 0 0 1rem color-mix(in srgb, var(--welcome-cta-bg) 0%, transparent); }
+}
