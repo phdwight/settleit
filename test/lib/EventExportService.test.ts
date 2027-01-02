@@ -61,6 +61,32 @@ describe('EventExportService', () => {
       expect(result.id).not.toBe('evt-1'); // should get new ID
     });
 
+    it('keeps a participant\'s email address and drops one that is not an address', async () => {
+      const file = makeFile(
+        JSON.stringify({
+          version: 1,
+          event: {
+            ...mockEvent,
+            participants: [
+              { id: 'u1', name: 'Alice', email: ' alice@example.com ' },
+              { id: 'u2', name: 'Bob', email: 'not an address' },
+              { id: 'u3', name: 'Cara', email: 42 },
+              { id: 'u4', name: 'Dan' },
+            ],
+          },
+        })
+      );
+
+      const result = await service.import(file);
+
+      expect(result.participants).toEqual([
+        { id: 'u1', name: 'Alice', email: 'alice@example.com' },
+        { id: 'u2', name: 'Bob' },
+        { id: 'u3', name: 'Cara' },
+        { id: 'u4', name: 'Dan' },
+      ]);
+    });
+
     it('rejects invalid file format', async () => {
       const file = makeFile('{}');
       await expect(service.import(file)).rejects.toThrow('Invalid file format');

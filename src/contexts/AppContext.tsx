@@ -52,6 +52,8 @@ interface AppContextValue {
   expenses: Expense[];
   addParticipant: (name: string) => void;
   removeParticipant: (id: string) => void;
+  /** Pass undefined to clear the address. */
+  setParticipantEmail: (id: string, email: string | undefined) => void;
   addExpense: (params: ExpenseInputParams) => void;
   updateExpense: (id: string, params: ExpenseInputParams) => void;
   removeExpense: (id: string) => void;
@@ -63,6 +65,8 @@ interface AppContextValue {
   reset: () => void;
   /** True when the latest change could not be written to localStorage. */
   saveFailed: boolean;
+  /** False until saved data has been read, so first-run UI can wait for it. */
+  initialized: boolean;
 }
 
 type Action =
@@ -74,6 +78,7 @@ type Action =
   | { type: 'GO_BACK' }
   | { type: 'ADD_PARTICIPANT'; payload: User }
   | { type: 'REMOVE_PARTICIPANT'; payload: string }
+  | { type: 'SET_PARTICIPANT_EMAIL'; payload: { id: string; email?: string } }
   | { type: 'ADD_EXPENSE'; payload: Expense }
   | { type: 'UPDATE_EXPENSE'; payload: { id: string; changes: Partial<Expense> } }
   | { type: 'REMOVE_EXPENSE'; payload: string }
@@ -189,6 +194,16 @@ export function reducer(state: AppState, action: Action): AppState {
         }),
       };
     });
+    case 'SET_PARTICIPANT_EMAIL': return updateActiveEvent(state, e => ({
+      ...e,
+      participants: e.participants.map(p => {
+        if (p.id !== action.payload.id) return p;
+        if (action.payload.email) return { ...p, email: action.payload.email };
+        const cleared = { ...p };
+        delete cleared.email;
+        return cleared;
+      }),
+    }));
     case 'ADD_EXPENSE': return updateActiveEvent(state, e => ({
       ...e, expenses: [...e.expenses, action.payload],
     }));
@@ -292,6 +307,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const removeParticipant = useCallback((id: string) => {
     dispatch({ type: 'REMOVE_PARTICIPANT', payload: id });
+  }, []);
+
+  const setParticipantEmail = useCallback((id: string, email: string | undefined) => {
+    dispatch({ type: 'SET_PARTICIPANT_EMAIL', payload: email ? { id, email } : { id } });
   }, []);
 
   const addExpense = useCallback((params: ExpenseInputParams) => {
@@ -419,6 +438,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       expenses,
       addParticipant,
       removeParticipant,
+      setParticipantEmail,
       addExpense,
       updateExpense,
       removeExpense,
@@ -429,6 +449,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       debts,
       reset,
       saveFailed,
+      initialized,
     }}>
       {children}
     </AppContext.Provider>

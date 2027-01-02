@@ -40,7 +40,8 @@ src/
   components/       UI (all 'use client')
     ConfirmDialog.tsx      Reusable accessible modal for destructive actions
     CurrencySelect.tsx     Reusable ISO currency picker with custom 3-letter code input
-    EventManager.tsx       List/delete/import events
+    EventManager.tsx       List/delete/import events; shows WelcomeBanner while there are none
+    WelcomeBanner.tsx      First-run brand panel (splitting pie, tagline, "Create your first event")
     NewEventForm.tsx       Create an event (name + default currency)
     BottomNav.tsx          Four-tab bottom navigation + floating add button
     Sheet.tsx              Bottom sheet modal (focus trap, Escape, scroll lock)
@@ -51,8 +52,9 @@ src/
     ItemizedSplitEditor.tsx Receipt line items, tax split mode, reconciliation & preview
     PercentageSplitEditor.tsx Percentage split inputs with live cent-exact preview
     ScannerSettingsForm.tsx BYOK AI vision provider, API key & model settings (inline or sheet)
-    DebtSummary.tsx        Renders simplified debts, recorded payments and the Share summary button
+    DebtSummary.tsx        Renders simplified debts, recorded payments, and the Share summary and Email each person buttons
     PersonItemBreakdown.tsx Collapsible per-person itemized expense breakdown
+    PersonEmailList.tsx    "Email each person" sheet: optional address + mailto link per participant
     Header.tsx, ThemeToggle.tsx, InstallPrompt.tsx, OfflineBanner.tsx, MoreMenu.tsx,
     ServiceWorkerRegistration.tsx, icons.tsx
   contexts/
@@ -79,12 +81,13 @@ src/
     scannerSettings.ts     SSR-safe localStorage persistence (settleit_scanner_config)
     DebtSimplifier.ts      Net-balance + greedy settlement
     summaryShare.ts        Plain-text "who owes whom" + share sheet with clipboard fallback
+    personEmail.ts         Per-person summary text, email validation and `mailto:` link builder
     StorageService.ts      localStorage adapter with legacy-data migration
     EventExportService.ts  JSON import/export with receiptBreakdown sanitization
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (settleit-v15: shell + bundle precache, SKIP_WAITING updates)
+  sw.js             Service worker (settleit-v16: shell + bundle precache, SKIP_WAITING updates)
   manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
   icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
@@ -138,12 +141,13 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 
 - SSR-safe: every method checks `typeof window`.
 - `save()` returns `false` when the write fails (quota exceeded); `AppProvider` exposes that as `saveFailed` and [`SaveErrorBanner`](src/components/SaveErrorBanner.tsx) warns the user. `load()` returns `null` for JSON without an `events` array.
+- Saved data is read in an effect after the first render (the static export prerenders with no events). `AppProvider` exposes `initialized` for UI that must wait for it: [`EventManager`](src/components/EventManager.tsx) shows [`WelcomeBanner`](src/components/WelcomeBanner.tsx) in place of the plain "No events yet" hint only once `initialized` is true and there are no events, so returning users never see it flash. On that first-run screen [`page.tsx`](src/app/page.tsx) leaves out the `BottomNav` **+** bar: the banner's button is the one create action, and the fixed bar would cover it on short screens.
 - **Cross-tab sync**: `AppProvider` listens for `storage` events and dispatches `SYNC_EVENTS`, which adopts the other tab's events but keeps this tab's open event; identical data is ignored so two tabs never echo saves.
 - **Auto-migrates legacy data**: pre-events shape `{ participants, expenses }` is wrapped into a default "My Event" on load.
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v15`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v16`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
 - [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
 - [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 
@@ -180,6 +184,7 @@ These are choices that may not be obvious from the code alone.
 - **Receipt images stored as base64 data URLs** inside the expense object. This keeps export self-contained but inflates storage; downscaling on capture is intentional.
 
 ### Domain model
+- **Participants may carry an optional `email`** (`User.email`), set only from the "Email each person" sheet via `SET_PARTICIPANT_EMAIL`. It is stored with the event, included in exports, validated on import (`normalizeEmail`), and used for nothing but the `mailto:` recipient — the app itself never sends mail.
 - **`paidBy` is an array** of `{ userId, amount }` to support multi-payer expenses. Legacy single-payer (`paidBy: string`) is still tolerated in `participantGuards` (which the reducer's `REMOVE_PARTICIPANT` branch calls), `DebtSimplifier`, `personBreakdown`, `ExpenseList` and `ExpenseForm`, and converted to the array form on import — preserve that compatibility when refactoring.
 - **`splits` are precomputed** at expense creation time. If you mutate participants later, the reducer rewrites affected expenses; debts are recomputed live in the provider via `simplifier.simplifyByCurrency(expenses, participants, payments, defaultCurrency)`, one independent group per currency.
 - **Settlements are separate from expenses.** Each `Event` has a
@@ -211,7 +216,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
-- `npm test` — Jest (currently 34 suites / 362 tests). Add `--coverage`
+- `npm test` — Jest (currently 36 suites / 392 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 
@@ -381,6 +386,7 @@ Every user-visible change must remain i18n-ready:
 - [ ] `handoff.md` / `README.md` updated if conventions or surface area
       changed.
 - [ ] No new top-level dependencies added without a clear justification.
+- [ ] `version` in `package.json` bumped per [Semantic Versioning](https://semver.org/) for anything that ships to `main` (`npm version <patch|minor|major> --no-git-tag-version`): patch for fixes, minor for new features, major for changes that break saved data or the export format. `next.config.ts` exposes it as `NEXT_PUBLIC_APP_VERSION`, shown under **More** beside the build stamp.
 - [ ] Service worker `CACHE_NAME` bumped if the shell changed (edit the version string in place; `test/public/sw.test.ts` fails if the file is emptied or the docs name another version).
 
 ---

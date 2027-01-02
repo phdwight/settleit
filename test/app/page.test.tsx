@@ -72,11 +72,25 @@ describe('Home page', () => {
     expect(screen.queryByText('One')).not.toBeInTheDocument();
   });
 
+  it('offers the + button on the events list once there is an event', async () => {
+    const user = userEvent.setup();
+    renderHome({ events: [makeEvent('e1', 'One')], activeEventId: null });
+
+    expect(screen.queryByRole('button', { name: 'Create your first event' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'New event' }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('Event name')).toBeInTheDocument();
+  });
+
   it('creates an event with Enter and lands on People without opening another sheet', async () => {
     const user = userEvent.setup();
     renderHome({ events: [], activeEventId: null });
 
-    await user.click(screen.getByRole('button', { name: 'New event' }));
+    // First run: the welcome banner's button is the only way in; the + bar is
+    // left out so it cannot cover that button.
+    expect(screen.queryByRole('button', { name: 'New event' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create your first event' }));
     await user.type(screen.getByLabelText('Event name'), 'Trip{Enter}');
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -47,6 +47,19 @@ describe('messages', () => {
     });
   });
 
+  describe('more', () => {
+    it('shows the release version and the build stamp, or whichever is known', () => {
+      expect(messages.more.version('0.2.0', '2027.01.02-120000GMT+8')).toBe(
+        'v0.2.0 · build 2027.01.02-120000GMT+8'
+      );
+      expect(messages.more.version('0.2.0')).toBe('v0.2.0');
+      expect(messages.more.version(undefined, '2027.01.02-120000GMT+8')).toBe(
+        'build 2027.01.02-120000GMT+8'
+      );
+      expect(messages.more.version()).toBe('');
+    });
+  });
+
   describe('participants', () => {
     it('formats the remove title with the participant name', () => {
       expect(messages.participants.removeTitle('Alice')).toBe('Remove Alice?');

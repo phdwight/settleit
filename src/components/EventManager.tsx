@@ -4,15 +4,18 @@ import { useRef, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
 import { TrashIcon, UploadIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { WelcomeBanner } from '@/components/WelcomeBanner';
 import { getEventCurrencyKeys, normalizeCurrency } from '@/lib/currency';
 import { messages } from '@/lib/messages';
 
 interface EventManagerProps {
   onEventImported?: () => void;
+  /** Opens the new-event form. With it, the empty screen shows the welcome banner in place of the plain hint. */
+  onCreateEvent?: () => void;
 }
 
-export function EventManager({ onEventImported }: EventManagerProps) {
-  const { events, selectEvent, deleteEvent, importEvent } = useApp();
+export function EventManager({ onEventImported, onCreateEvent }: EventManagerProps) {
+  const { events, selectEvent, deleteEvent, importEvent, initialized } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingDeletion, setPendingDeletion] = useState<string | null>(null);
   const [importError, setImportError] = useState('');
@@ -68,7 +71,12 @@ export function EventManager({ onEventImported }: EventManagerProps) {
       )}
 
       {events.length === 0 ? (
-        <p className="empty-state">{messages.events.emptyState}</p>
+        // Wait for saved data: a returning user must not see the welcome flash by.
+        initialized && onCreateEvent ? (
+          <WelcomeBanner onCreateEvent={onCreateEvent} />
+        ) : (
+          <p className="empty-state">{messages.events.emptyState}</p>
+        )
       ) : (
         <ul className="space-y-3" role="list">
           {[...events].sort((a, b) => b.createdAt - a.createdAt).map(event => {

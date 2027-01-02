@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import packageJson from "./package.json";
 
 const isGHPages = process.env.GITHUB_ACTIONS === 'true';
 const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Singapore' }));
@@ -16,6 +17,8 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ['192.168.254.*', '192.168.0.*', '192.168.1.*'],
   env: {
     NEXT_PUBLIC_BASE_PATH: isGHPages ? '/settleit' : '',
+    // The release number follows semantic versioning (package.json "version").
+    NEXT_PUBLIC_APP_VERSION: packageJson.version,
     NEXT_PUBLIC_BUILD_VERSION: buildVersion,
   },
 };

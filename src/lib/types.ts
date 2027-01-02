@@ -1,6 +1,8 @@
 export interface User {
   id: string;
   name: string;
+  /** Optional; only used to address the per-person summary email. */
+  email?: string;
 }
 
 export interface SplitDetail {

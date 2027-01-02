@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom';
 import React from 'react';
+import { renderToString } from 'react-dom/server';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AppProvider } from '@/contexts/AppContext';
@@ -31,6 +32,56 @@ const SAMPLE_EVENT: Event = {
 describe('EventManager', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it('welcomes a first-time user with a banner whose button starts a new event', async () => {
+    const user = userEvent.setup();
+    const onCreateEvent = jest.fn();
+
+    render(
+      <AppProvider>
+        <EventManager onCreateEvent={onCreateEvent} />
+      </AppProvider>
+    );
+
+    const banner = screen.getByRole('region', { name: 'Welcome to Settle.It' });
+    expect(banner).toHaveTextContent('Split bills, not friendships.');
+    // The sample pie is decoration: its made-up names and amounts are hidden from screen readers.
+    expect(banner.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    // The banner stands in for the plain hint, which points at the + button.
+    expect(screen.queryByText(/No events yet/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Create your first event' }));
+    expect(onCreateEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the welcome banner out of the first paint, before saved data has been read', () => {
+    // The static export prerenders this screen with no events; a returning
+    // user's events only arrive after the page has loaded.
+    const html = renderToString(
+      <AppProvider>
+        <EventManager onCreateEvent={jest.fn()} />
+      </AppProvider>
+    );
+
+    expect(html).toContain('Your Events');
+    expect(html).toContain('No events yet');
+    expect(html).not.toContain('welcome-banner');
+  });
+
+  it('drops the welcome banner once there is an event', () => {
+    const state: AppState = { events: [SAMPLE_EVENT], activeEventId: null };
+    localStorage.setItem('settleit_state', JSON.stringify(state));
+
+    render(
+      <AppProvider>
+        <EventManager onCreateEvent={jest.fn()} />
+      </AppProvider>
+    );
+
+    expect(screen.getByText('Boracay Trip')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Welcome to Settle.It' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create your first event' })).not.toBeInTheDocument();
   });
 
   it('shows the Import event action even when there are no events yet and imports a valid file', async () => {
