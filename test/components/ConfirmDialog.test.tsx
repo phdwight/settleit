@@ -90,11 +90,13 @@ describe('ConfirmDialog', () => {
   it('keeps Tab on its two buttons and returns focus to the opener on close', () => {
     function Harness() {
       const [open, setOpen] = React.useState(false);
+      // Inside the page's main region, as in the app: cancelling must return
+      // focus to the opener, not to the region.
       return (
-        <>
+        <main id="main-content" tabIndex={-1}>
           <button onClick={() => setOpen(true)}>Open</button>
           <ConfirmDialog open={open} {...baseProps} onCancel={() => setOpen(false)} />
-        </>
+        </main>
       );
     }
     render(<Harness />);
@@ -110,5 +112,34 @@ describe('ConfirmDialog', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(opener).toHaveFocus();
+  });
+
+  it('hands focus to the page when confirming removes the button that opened it', () => {
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      const [deleted, setDeleted] = React.useState(false);
+      return (
+        <main id="main-content" tabIndex={-1}>
+          {!deleted && <button onClick={() => setOpen(true)}>Delete row</button>}
+          <ConfirmDialog
+            open={open}
+            {...baseProps}
+            onConfirm={() => { setDeleted(true); setOpen(false); }}
+            onCancel={() => setOpen(false)}
+          />
+        </main>
+      );
+    }
+    render(<Harness />);
+    const focusMain = jest.spyOn(screen.getByRole('main'), 'focus');
+    const opener = screen.getByRole('button', { name: 'Delete row' });
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+    // Through restoreFocus, which must not scroll the page to the region's top.
+    expect(focusMain).toHaveBeenCalledWith({ preventScroll: true });
   });
 });

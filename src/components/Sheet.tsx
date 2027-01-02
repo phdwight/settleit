@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { XMarkIcon } from '@/components/icons';
+import { restoreFocus } from '@/lib/focus';
 import { messages } from '@/lib/messages';
 
 interface SheetProps {
@@ -25,12 +26,9 @@ export function Sheet({ open, title, onClose, children }: SheetProps) {
     const previous = document.activeElement as HTMLElement | null;
     const sheet = sheetRef.current;
     (sheet?.querySelector<HTMLElement>('[data-autofocus]') ?? sheet)?.focus();
-    return () => {
-      // The opener can be gone by now (the welcome banner's button leaves once
-      // an event exists); fall back to the page so focus is not dropped.
-      if (previous?.isConnected) previous.focus?.();
-      else document.getElementById('main-content')?.focus();
-    };
+    // The opener can be gone by then (the welcome banner's button leaves once
+    // an event exists); restoreFocus falls back to the page.
+    return () => restoreFocus(previous);
   }, [open]);
 
   useEffect(() => {

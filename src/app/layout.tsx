@@ -7,6 +7,7 @@ import { InstallPrompt } from '@/components/InstallPrompt';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { SaveErrorBanner } from '@/components/SaveErrorBanner';
 import { ServiceWorkerRegistration } from '@/components/ServiceWorkerRegistration';
+import { MAIN_CONTENT_ID } from '@/lib/focus';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -49,7 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <OfflineBanner />
             <SaveErrorBanner />
             <Header />
-            <main id="main-content" className="app-main" tabIndex={-1}>
+            <main id={MAIN_CONTENT_ID} className="app-main" tabIndex={-1}>
               {children}
             </main>
           </AppProvider>
