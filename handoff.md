@@ -44,7 +44,7 @@ src/
     WelcomeBanner.tsx      First-run brand panel (splitting pie, tagline, "Create your first event")
     NewEventForm.tsx       Create an event (name + default currency)
     BottomNav.tsx          Four-tab bottom navigation + floating add button
-    Sheet.tsx              Bottom sheet modal (focus trap, Escape, scroll lock)
+    Sheet.tsx              Bottom sheet modal (focus trap, Escape, scroll lock, focus handed back via restoreFocus)
     SaveErrorBanner.tsx    Warning shown when a change could not be written to localStorage
     ParticipantManager.tsx Add/remove participants in active event
     ExpenseForm.tsx        Create/edit expenses (receipt scan, multi-payer, 4 split modes)
@@ -84,10 +84,11 @@ src/
     personEmail.ts         Per-person summary text, email validation and `mailto:` link builder
     StorageService.ts      localStorage adapter with legacy-data migration
     EventExportService.ts  JSON import/export with receiptBreakdown sanitization
+    focus.ts               restoreFocus() + MAIN_CONTENT_ID: where focus goes when a dialog closes
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (settleit-v16: shell + bundle precache, SKIP_WAITING updates)
+  sw.js             Service worker (settleit-v17: shell + bundle precache, SKIP_WAITING updates)
   manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
   icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
@@ -147,7 +148,7 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v16`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v17`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
 - [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
 - [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 
@@ -163,6 +164,8 @@ data). Removing a participant is blocked up front by `participantGuards`;
 otherwise the dialog shows how many expenses will be rewritten and how many
 recorded payments will be deleted. Accessibility: `role="dialog"`, `aria-modal`, focus moves to the confirm button, Tab stays on the two buttons, focus returns to the opener, Escape
 closes, click-outside closes.
+
+Both [`ConfirmDialog`](src/components/ConfirmDialog.tsx) and [`Sheet`](src/components/Sheet.tsx) hand focus back through `restoreFocus()` in [`src/lib/focus.ts`](src/lib/focus.ts). When the opener has left the page (the row that was just deleted, the welcome banner's button once an event exists) focus goes to the `<main>` region instead of dropping to `<body>`: the root layout gives it `id={MAIN_CONTENT_ID}` and `tabIndex={-1}`, `.app-main:focus` hides its outline, and the call uses `preventScroll`. It leaves focus alone if another control has already taken it. Component tests that care about focus render inside `<main id="main-content" tabIndex={-1}>`.
 
 ### Internationalization-ready strings
 
@@ -216,7 +219,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
-- `npm test` — Jest (currently 36 suites / 392 tests). Add `--coverage`
+- `npm test` — Jest (currently 38 suites / 401 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 
@@ -247,8 +250,12 @@ the codebase — deviating from it is a regression.
 
 ### Layering rules (SOLID in practice)
 
-- **`src/lib/` is pure and framework-free.** No React imports. No DOM.
-  Tested as pure functions under `jsdom`. This is where domain logic
+- **`src/lib/` is pure and framework-free.** No React imports, and no DOM
+  in domain logic. The exceptions are thin browser-API helpers
+  (`focus.ts`, the file download in `EventExportService`,
+  sharing in `summaryShare.ts`, storage in `StorageService` and
+  `scannerSettings.ts`); they touch the browser only inside functions,
+  never at import time. Tested under `jsdom`. This is where domain logic
   belongs.
 - **`src/contexts/AppContext.tsx` is the only place that mutates state.**
   Components dispatch; they never reach into storage or services
@@ -386,7 +393,7 @@ Every user-visible change must remain i18n-ready:
 - [ ] `handoff.md` / `README.md` updated if conventions or surface area
       changed.
 - [ ] No new top-level dependencies added without a clear justification.
-- [ ] `version` in `package.json` bumped per [Semantic Versioning](https://semver.org/) for anything that ships to `main` (`npm version <patch|minor|major> --no-git-tag-version`): patch for fixes, minor for new features, major for changes that break saved data or the export format. `next.config.ts` exposes it as `NEXT_PUBLIC_APP_VERSION`, shown under **More** beside the build stamp.
+- [ ] `version` in `package.json` bumped per [Semantic Versioning](https://semver.org/) for anything that ships to `main` (`npm version <patch|minor|major> --no-git-tag-version`; after the change is merged and deployed, tag the merge commit on `main` as `vX.Y.Z` and publish a GitHub release with the same name): patch for fixes, minor for new features, major for changes that break saved data or the export format. `next.config.ts` exposes it as `NEXT_PUBLIC_APP_VERSION`, shown under **More** beside the build stamp.
 - [ ] Service worker `CACHE_NAME` bumped if the shell changed (edit the version string in place; `test/public/sw.test.ts` fails if the file is emptied or the docs name another version).
 
 ---

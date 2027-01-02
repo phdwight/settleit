@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { restoreFocus } from '@/lib/focus';
 import { messages } from '@/lib/messages';
 
 interface ConfirmDialogProps {
@@ -30,7 +31,9 @@ export function ConfirmDialog({
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     confirmRef.current?.focus();
-    return () => previous?.focus?.();
+    // The opener is often gone by then (the row whose delete was confirmed);
+    // restoreFocus falls back to the page.
+    return () => restoreFocus(previous);
   }, [open]);
 
   useEffect(() => {

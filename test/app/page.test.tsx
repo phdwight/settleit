@@ -15,11 +15,15 @@ const makeEvent = (id: string, name: string): Event => ({
   payments: [],
 });
 
+// Rendered inside the main region the root layout provides, which is where
+// focus lands when a closed dialog's opener is gone.
 function renderHome(state: AppState) {
   localStorage.setItem('settleit_state', JSON.stringify(state));
   return render(
     <AppProvider>
-      <Home />
+      <main id="main-content" tabIndex={-1}>
+        <Home />
+      </main>
     </AppProvider>
   );
 }
@@ -77,10 +81,15 @@ describe('Home page', () => {
     renderHome({ events: [makeEvent('e1', 'One')], activeEventId: null });
 
     expect(screen.queryByRole('button', { name: 'Create your first event' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'New event' }));
+    const add = screen.getByRole('button', { name: 'New event' });
+    await user.click(add);
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByLabelText('Event name')).toBeInTheDocument();
+
+    // Closing without creating returns focus to the + button, not to the page.
+    await user.keyboard('{Escape}');
+    expect(add).toHaveFocus();
   });
 
   it('creates an event with Enter and lands on People without opening another sheet', async () => {
@@ -95,5 +104,7 @@ describe('Home page', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'People' })).toHaveAttribute('aria-current', 'page');
+    // The banner button that opened the form is gone; focus lands on the page.
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 });

@@ -6,15 +6,17 @@ import { Sheet } from '@/components/Sheet';
 
 function Harness({ preferred }: { preferred: boolean }) {
   const [open, setOpen] = React.useState(false);
+  // Inside the page's main region, as in the app: closing must return focus to
+  // the opener, not to the region that stands in when the opener is gone.
   return (
-    <>
+    <main id="main-content" tabIndex={-1}>
       <button onClick={() => setOpen(true)}>Open</button>
       <Sheet open={open} title="Form" onClose={() => setOpen(false)}>
         {preferred ? <input aria-label="Name" data-autofocus /> : <input aria-label="Name" />}
         <button>Save</button>
       </Sheet>
       <button>Behind</button>
-    </>
+    </main>
   );
 }
 
@@ -81,10 +83,13 @@ describe('Sheet', () => {
     }
     const user = userEvent.setup();
     render(<Vanishing />);
+    const focusMain = jest.spyOn(screen.getByRole('main'), 'focus');
     await user.click(screen.getByRole('button', { name: 'Open' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveFocus();
+    // Through restoreFocus, which must not scroll the page to the region's top.
+    expect(focusMain).toHaveBeenCalledWith({ preventScroll: true });
   });
 });

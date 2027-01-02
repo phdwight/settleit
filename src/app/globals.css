@@ -796,6 +796,10 @@ body {
   min-height: calc(100dvh - 4rem);
 }
 
+/* The main region is a landing place, not a control: focus is sent here when
+   a closed dialog's opener is gone (src/lib/focus.ts), so it shows no outline. */
+.app-main:focus { outline: none; }
+
 .page {
   display: flex;
   flex-direction: column;
