@@ -93,6 +93,12 @@ works offline as an installable PWA.
   [`DebtSummary`](src/components/DebtSummary.tsx) to log a full or partial
   `Payment`. Settlements net against outstanding balances without inflating
   **Total Spent**.
+- **Share summary** — one button on the Summary tab turns the outstanding
+  debts into plain text ("Sam owes Alex $55.00", one block per currency;
+  [`summaryShare`](src/lib/summaryShare.ts)) and opens the device's share
+  sheet, or copies the text to the clipboard where the browser has none (and
+  shows it for copying by hand if the clipboard is blocked too). Nothing
+  leaves the device until you pick an app to send it with.
 - **Receipt attachments** — take a photo with the camera ("Take photo") or pick
   one from the library. A long receipt can be captured as up to five photos,
   top to bottom, which are scanned together as one receipt; a line repeated by
@@ -104,7 +110,7 @@ works offline as an installable PWA.
   currencies and `receiptBreakdown` data on import). Import is available both
   on the **Your Events** screen (even before creating an event) and under
   **More**.
-- **Offline-first PWA** — [`public/sw.js`](public/sw.js) (`settleit-v14`)
+- **Offline-first PWA** — [`public/sw.js`](public/sw.js) (`settleit-v15`)
   precaches the app shell and hashed `/_next/static/` bundles for offline
   launch, [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx)
   prompts cleanly on updates via `SKIP_WAITING`,
@@ -191,7 +197,7 @@ flowchart TB
 
   subgraph Platform["Browser Runtime, Storage & External APIs"]
     LS["localStorage: settleit_state, settleit_scanner_config, settleit_theme, settleit_install_dismissed"]
-    SW["public/sw.js (settleit-v14) & Cache Storage"]
+    SW["public/sw.js (settleit-v15) & Cache Storage"]
     AI["HTTPS BYOK: Google Gemini, OpenAI & Anthropic APIs"]
   end
 
@@ -367,7 +373,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  subgraph Install["Install & Update (public/sw.js: settleit-v14)"]
+  subgraph Install["Install & Update (public/sw.js: settleit-v15)"]
     I1["Register sw.js with scope ${basePath}/"] --> I2["Best-effort CORE_ASSETS (allSettled); required ./ & scope"]
     I2 --> I3["extractAppAssetUrls scrapes /_next/static/*"]
     I3 --> I4{"Existing active SW?"}
@@ -403,7 +409,7 @@ Each decision below reflects what is implemented in the current codebase.
 | **ADR-05** | Strict per-currency isolation with no FX conversion | [`src/lib/currency.ts`](src/lib/currency.ts) normalizes 3-letter ISO 4217 codes (19 presets plus custom codes) and orders currencies deterministically via `getEventCurrencyKeys`: event `defaultCurrency` first (if used), secondary ISO codes by first appearance across expenses and payments, and untagged `UNSPECIFIED_CURRENCY` (`''`) last. [`DebtSimplifier.simplifyByCurrency`](src/lib/DebtSimplifier.ts) partitions expenses and payments by currency key before balancing, and [`DebtSummary`](src/components/DebtSummary.tsx) renders one isolated card per currency (each embedding a `useId()`-scoped [`PersonItemBreakdown`](src/components/PersonItemBreakdown.tsx)). | Zero silent FX errors or distorted totals, and 100% backwards compatibility for legacy untagged records (`currency: undefined`); users settle each currency separately rather than converting across rates. |
 | **ADR-06** | Precomputed splits, separate `Payment` settlements & participant guards | `Expense.paidBy` is an array (`PayerDetail[]`) to support multi-payer bills while preserving legacy single-payer string handling in `DebtSimplifier`, `ExpenseList`, `participantGuards`, and `personBreakdown`. Settlements are stored in `Event.payments` separately from `expenses` so logging a payback reduces debt without inflating **Total Spent**. [`participantGuards.ts`](src/lib/participantGuards.ts) blocks removing anyone with reason `'payer'`, `'exclusiveItem'`, or `'solePercentage'`; removing a shared member drops their payments and recalculates/renormalizes affected equal, percentage (via `distributeByWeights(100, ...)`), and itemized splits inside the reducer. | Fast live balance calculation and intact expense invariants; editing history requires keeping precomputed `splits` and `receiptBreakdown` synchronized in the reducer. |
 | **ADR-07** | BYOK direct-to-provider AI receipt scanning & unreadable recovery | [`ReceiptScannerService`](src/lib/ReceiptScannerService.ts) posts directly from the browser using structured JSON schemas to Gemini (`default: gemini-3.8-flash`), OpenAI (`default: gpt-4o-mini`) or Anthropic (`default: claude-opus-5-6`). API keys stay isolated in `settleit_scanner_config` (never exported in event JSON). [`ExpenseForm`](src/components/ExpenseForm.tsx) downscales uploads twice (`800px / 0.6` stored as base64, `1600px / 0.85` for scanning), strips duplicate VAT when line items already sum to the printed grand total, and enforces an explicit choice (**Recapture**, **Delete image**, or **Retain image**) when no readable receipt data is returned. | No proxy server or developer API cost, and clear error recovery instead of silent garbage data; scanning requires internet access and a user-supplied key, and base64 images increase `localStorage` usage. |
-| **ADR-08** | Hand-written service worker with user-confirmed updates | [`public/sw.js`](public/sw.js) (`CACHE_NAME = 'settleit-v14'`) avoids Workbox/Next.js plugin friction under `output: 'export'` and GitHub Pages' dynamic `/settleit` `basePath`. It dynamically scrapes `/_next/static/` URLs from `./`, activates immediately only on first install, checks for updates on `visibilitychange` in [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx), and waits for explicit user confirmation (`SKIP_WAITING`) before claiming clients and reloading once. Cross-origin API calls pass straight through to the network. | Predictable offline launches with no mid-form reloads during active editing; `CACHE_NAME` must be bumped manually whenever app-shell assets change. |
+| **ADR-08** | Hand-written service worker with user-confirmed updates | [`public/sw.js`](public/sw.js) (`CACHE_NAME = 'settleit-v15'`) avoids Workbox/Next.js plugin friction under `output: 'export'` and GitHub Pages' dynamic `/settleit` `basePath`. It dynamically scrapes `/_next/static/` URLs from `./`, activates immediately only on first install, checks for updates on `visibilitychange` in [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx), and waits for explicit user confirmation (`SKIP_WAITING`) before claiming clients and reloading once. Cross-origin API calls pass straight through to the network. | Predictable offline launches with no mid-form reloads during active editing; `CACHE_NAME` must be bumped manually whenever app-shell assets change. |
 | **ADR-09** | Mobile-first bottom-tab shell, theme tokens & centralized copy | [`page.tsx`](src/app/page.tsx) switches between [`EventManager`](src/components/EventManager.tsx) and the active event's 4-tab [`BottomNav`](src/components/BottomNav.tsx) (**Summary**, **Expenses**, **People**, **More**) plus a bottom [`Sheet`](src/components/Sheet.tsx) for add/edit forms (where `Escape` inside [`CurrencySelect`](src/components/CurrencySelect.tsx)'s custom code input stops propagation so it closes only the inline editor, not the sheet). [`ThemeContext`](src/contexts/ThemeContext.tsx) supports `light`, `dark`, and `high-contrast`, and [`globals.css`](src/app/globals.css) uses explicit theme-scoped `rgba()` tokens where needed (e.g. `--totals-bar-bg`, `--danger-hover-bg`) instead of `color-mix()` to avoid LightningCSS emitting low-contrast fallbacks. Newer UI copy routes through [`src/lib/messages.tsx`](src/lib/messages.tsx) (plain strings/JSX for static copy and functions for dynamic copy). | Consistent mobile UX, resilient contrast across themes/engines, and a clear path to future localization; no URL sub-routes or deep links per event/tab. |
 
 ## Tech stack
@@ -479,7 +485,7 @@ lessons/                    Durable repo-specific engineering lessons
 public/
   icons/                    icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png
   manifest.json             PWA manifest (standalone, any + maskable icons, relative scope)
-  sw.js                     Service worker (settleit-v14: precache + SKIP_WAITING updates)
+  sw.js                     Service worker (settleit-v15: precache + SKIP_WAITING updates)
   (unused starter SVGs: file.svg, globe.svg, next.svg, vercel.svg, window.svg)
 src/
   app/
@@ -491,7 +497,7 @@ src/
     BottomNav.tsx           4-tab bottom navigation bar + center FAB
     ConfirmDialog.tsx       Reusable accessible confirmation modal
     CurrencySelect.tsx      ISO 4217 currency select with custom 3-letter code input
-    DebtSummary.tsx         Single- or multi-currency summary cards, debts & settlements
+    DebtSummary.tsx         Single- or multi-currency summary cards, debts, settlements & Share summary
     EventManager.tsx        Event list, delete, and import entry point (works when empty)
     ExpenseForm.tsx         Add/edit expense (receipt scan, multi-payer, currency, 4 split modes)
     ExpenseList.tsx         Expense list with receipt preview and itemized dropdown
@@ -531,6 +537,7 @@ src/
     receiptImages.ts        Receipt photo list helper and the five-photo limit
     receiptValidation.ts    Pure validators for itemized receipts and percentage splits
     scannerSettings.ts      localStorage persistence/snapshots (settleit_scanner_config)
+    summaryShare.ts         Plain-text "who owes whom" + share sheet with clipboard fallback
     types.ts                Shared domain types & DIP interfaces
     strategies/
       EqualSplitStrategy.ts
@@ -581,20 +588,20 @@ Tests live under `test/` mirroring `src/` and run on Jest 30 + ts-jest with
 `jsdom` and `@testing-library/react`.
 
 ```bash
-npm test                 # run all 33 suites (343 tests) once
+npm test                 # run all 34 suites (362 tests) once
 npx jest --watch         # re-run affected tests on change
 npx jest AppProvider     # run a single suite by name
 npx jest --coverage      # full run with coverage report
 ```
 
-Current coverage (`npx jest --coverage`, 33 suites / 343 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
+Current coverage (`npx jest --coverage`, 34 suites / 362 tests), rounded to whole percentages. Only files imported by a test are counted, so `Header`, `ThemeToggle`, `ServiceWorkerRegistration`, `ThemeContext` and `app/layout.tsx` are not in these figures:
 
-- **Overall:** ~90% statements / ~92% lines / ~84% branches / ~86% functions.
+- **Overall:** ~91% statements / ~93% lines / ~85% branches / ~88% functions.
 - **Core domain (`src/lib/`):** ~95% statements / ~96% lines.
 - **Split strategies (`src/lib/strategies/`):** ~99% statements / 100% lines.
 - **State (`src/contexts/`):** ~99% statements / ~99% lines.
 - **Hooks (`src/hooks/`):** ~93% statements / ~93% lines.
-- **Components (`src/components/`):** ~86% statements / ~89% lines.
+- **Components (`src/components/`):** ~87% statements / ~90% lines.
 
 ## Data & privacy
 

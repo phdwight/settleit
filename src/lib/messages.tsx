@@ -409,6 +409,16 @@ export const messages = {
     ),
   },
 
+  share: {
+    button: 'Share summary',
+    copied: 'Summary copied. Paste it into your group chat.',
+    failed: 'This browser would not share or copy it. Select the text below and copy it yourself.',
+    manualCopyLabel: 'Summary text',
+    title: (eventName: string) => `${eventName}: who owes whom`,
+    debtLine: (from: string, to: string, amount: string) => `${from} owes ${to} ${amount}`,
+    totalSpent: (amount: string) => `Total spent: ${amount}`,
+  },
+
   settlements: {
     heading: 'Payments',
     empty: 'No payments recorded yet.',

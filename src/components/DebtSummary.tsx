@@ -2,13 +2,14 @@
 
 import { useId, useState } from 'react';
 import { useApp } from '@/contexts/AppContext';
-import { ArrowRightIcon, CheckCircleIcon, TrashIcon } from '@/components/icons';
+import { ArrowRightIcon, CheckCircleIcon, ShareIcon, TrashIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PersonItemBreakdown } from '@/components/PersonItemBreakdown';
 import { Sheet } from '@/components/Sheet';
 import { formatAmount, getCurrencyInfo, normalizeCurrency } from '@/lib/currency';
 import { roundCents } from '@/lib/money';
 import { messages } from '@/lib/messages';
+import { buildSummaryText, shareText } from '@/lib/summaryShare';
 import type { CurrencySummaryGroup } from '@/lib/types';
 
 function getCurrencyDisplayName(currency: string | undefined): string {
@@ -39,6 +40,10 @@ export function DebtSummary() {
   const [payNote, setPayNote] = useState('');
   const [payError, setPayError] = useState('');
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null);
+  const [shareResult, setShareResult] = useState<{
+    outcome: 'copied' | 'failed';
+    text: string;
+  } | null>(null);
 
   const getName = (id: string) => participants.find(p => p.id === id)?.name ?? messages.app.unknownParticipant;
 
@@ -224,6 +229,53 @@ export function DebtSummary() {
   const isMultiCurrency = currencySummaries.length > 1;
   const singleGroup = currencySummaries[0] ?? null;
 
+  const summaryText =
+    activeEvent && currencySummaries.length > 0
+      ? buildSummaryText(activeEvent.name, currencySummaries, participants)
+      : null;
+
+  const handleShare = async () => {
+    if (!activeEvent || summaryText === null) return;
+    const outcome = await shareText(activeEvent.name, summaryText);
+    setShareResult(
+      outcome === 'copied' || outcome === 'failed' ? { outcome, text: summaryText } : null
+    );
+  };
+
+  // The notice describes the text that was shared, so it is dropped for good
+  // as soon as the summary changes (it must not return if the change is undone).
+  if (shareResult && shareResult.text !== summaryText) setShareResult(null);
+  const shareNotice = shareResult?.outcome ?? null;
+
+  const shareControls = summaryText !== null && (
+    <div className="space-y-2">
+      <button type="button" onClick={handleShare} className="btn btn-primary w-full">
+        <ShareIcon className="w-4 h-4" />
+        {messages.share.button}
+      </button>
+      {shareNotice === 'copied' && (
+        <p role="status" aria-live="polite" className="scanner-status-ok text-center">
+          {messages.share.copied}
+        </p>
+      )}
+      {shareNotice === 'failed' && (
+        <>
+          <p role="alert" className="text-xs text-[var(--text-secondary)]">
+            {messages.share.failed}
+          </p>
+          <textarea
+            readOnly
+            className="input font-mono text-xs"
+            rows={summaryText.split('\n').length}
+            value={summaryText}
+            aria-label={messages.share.manualCopyLabel}
+            onFocus={e => e.currentTarget.select()}
+          />
+        </>
+      )}
+    </div>
+  );
+
   return (
     <>
       {!isMultiCurrency ? (
@@ -242,6 +294,7 @@ export function DebtSummary() {
             {resetButton}
           </div>
           {renderGroupContent(singleGroup, false)}
+          {shareControls && <div className="mt-6">{shareControls}</div>}
         </section>
       ) : (
         <div className="space-y-4">
@@ -258,6 +311,8 @@ export function DebtSummary() {
             </h2>
             {resetButton}
           </div>
+
+          {shareControls}
 
           {currencySummaries.map((group, index) => {
             const sectionHeadingId = `${baseId}-currency-${index}`;
