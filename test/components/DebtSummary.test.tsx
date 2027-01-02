@@ -294,4 +294,151 @@ describe('DebtSummary', () => {
     expect(screen.getByText('60.00')).toBeInTheDocument();
     expect(screen.queryByText('PHP')).not.toBeInTheDocument();
   });
+
+  describe('Share summary', () => {
+    const dinnerEvent: Event = {
+      id: 'evt-share',
+      name: 'Boracay',
+      defaultCurrency: 'PHP',
+      createdAt: 1,
+      participants,
+      expenses: [
+        {
+          id: 'e1',
+          description: 'Boat',
+          amount: 800,
+          currency: 'PHP',
+          paidBy: [{ userId: 'u1', amount: 800 }],
+          splitType: 'equal',
+          splits: [
+            { userId: 'u1', amount: 400 },
+            { userId: 'u2', amount: 400 },
+          ],
+          createdAt: 1,
+        },
+      ],
+      payments: [],
+    };
+    const expectedText = 'Boracay: who owes whom\n\nBob owes Alice ₱400.00\nTotal spent: ₱800.00';
+
+    afterEach(() => {
+      Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    });
+
+    it('is not offered while the event has nothing to settle', () => {
+      renderWithEvent({ ...dinnerEvent, expenses: [] });
+
+      expect(screen.queryByRole('button', { name: 'Share summary' })).not.toBeInTheDocument();
+    });
+
+    it('hands the who-owes-whom text to the share sheet without a copied notice', async () => {
+      const user = userEvent.setup();
+      const share = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+      renderWithEvent(dinnerEvent);
+
+      await user.click(screen.getByRole('button', { name: 'Share summary' }));
+
+      expect(share).toHaveBeenCalledWith({ title: 'Boracay', text: expectedText });
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(await navigator.clipboard.readText()).toBe('');
+    });
+
+    it('shows no notice and copies nothing when the share sheet is closed', async () => {
+      const user = userEvent.setup();
+      const abort = Object.assign(new Error('cancelled'), { name: 'AbortError' });
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: jest.fn().mockRejectedValue(abort),
+      });
+      renderWithEvent(dinnerEvent);
+
+      await user.click(screen.getByRole('button', { name: 'Share summary' }));
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(await navigator.clipboard.readText()).toBe('');
+    });
+
+    it('copies the text where there is no share sheet, and drops the notice for good once the summary changes', async () => {
+      const user = userEvent.setup();
+      renderWithEvent(dinnerEvent);
+
+      await user.click(screen.getByRole('button', { name: 'Share summary' }));
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Summary copied. Paste it into your group chat.'
+      );
+      expect(await navigator.clipboard.readText()).toBe(expectedText);
+
+      await user.click(screen.getByRole('button', { name: 'Settle up (PHP): Bob to Alice' }));
+      await user.click(screen.getByRole('button', { name: 'Record payment' }));
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Share summary' })).toBeInTheDocument();
+
+      // Undoing the payment brings back the same text, but not the old notice.
+      await user.click(screen.getByRole('button', { name: /^Delete payment: Bob to Alice/ }));
+      await user.click(screen.getByRole('button', { name: 'Delete payment' }));
+
+      expect(screen.getByRole('button', { name: 'Settle up (PHP): Bob to Alice' })).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('shows the text to copy by hand when the device can neither share nor copy', async () => {
+      const user = userEvent.setup();
+      renderWithEvent(dinnerEvent);
+      jest.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+
+      await user.click(screen.getByRole('button', { name: 'Share summary' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This browser would not share or copy it. Select the text below and copy it yourself.'
+      );
+      const manual = screen.getByRole('textbox', { name: 'Summary text' }) as HTMLTextAreaElement;
+      expect(manual).toHaveValue(expectedText);
+      expect(manual).toHaveAttribute('readonly');
+
+      await user.click(manual);
+      expect(manual.selectionStart).toBe(0);
+      expect(manual.selectionEnd).toBe(expectedText.length);
+    });
+
+    it('shares every currency of a multi-currency event from one button', async () => {
+      const user = userEvent.setup();
+      const share = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+      renderWithEvent({
+        ...dinnerEvent,
+        expenses: [
+          ...dinnerEvent.expenses,
+          {
+            id: 'e2',
+            description: 'Hotel',
+            amount: 100,
+            currency: 'USD',
+            paidBy: [{ userId: 'u2', amount: 100 }],
+            splitType: 'equal',
+            splits: [
+              { userId: 'u1', amount: 50 },
+              { userId: 'u2', amount: 50 },
+            ],
+            createdAt: 2,
+          },
+        ],
+      });
+
+      const buttons = screen.getAllByRole('button', { name: 'Share summary' });
+      expect(buttons).toHaveLength(1);
+      await user.click(buttons[0]);
+
+      expect(share).toHaveBeenCalledWith({
+        title: 'Boracay',
+        text:
+          'Boracay: who owes whom\n\n' +
+          'PHP\nBob owes Alice ₱400.00\nTotal spent: ₱800.00\n\n' +
+          'USD\nAlice owes Bob $50.00\nTotal spent: $100.00',
+      });
+    });
+  });
 });

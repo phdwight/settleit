@@ -51,7 +51,7 @@ src/
     ItemizedSplitEditor.tsx Receipt line items, tax split mode, reconciliation & preview
     PercentageSplitEditor.tsx Percentage split inputs with live cent-exact preview
     ScannerSettingsForm.tsx BYOK AI vision provider, API key & model settings (inline or sheet)
-    DebtSummary.tsx        Renders simplified debts
+    DebtSummary.tsx        Renders simplified debts, recorded payments and the Share summary button
     PersonItemBreakdown.tsx Collapsible per-person itemized expense breakdown
     Header.tsx, ThemeToggle.tsx, InstallPrompt.tsx, OfflineBanner.tsx, MoreMenu.tsx,
     ServiceWorkerRegistration.tsx, icons.tsx
@@ -78,12 +78,13 @@ src/
     ReceiptScannerService.ts BYOK AI Vision REST client (Gemini, OpenAI & Anthropic)
     scannerSettings.ts     SSR-safe localStorage persistence (settleit_scanner_config)
     DebtSimplifier.ts      Net-balance + greedy settlement
+    summaryShare.ts        Plain-text "who owes whom" + share sheet with clipboard fallback
     StorageService.ts      localStorage adapter with legacy-data migration
     EventExportService.ts  JSON import/export with receiptBreakdown sanitization
     generateId.ts          ID generation
     messages.tsx           Centralized user-facing strings (i18n-ready)
 public/
-  sw.js             Service worker (settleit-v14: shell + bundle precache, SKIP_WAITING updates)
+  sw.js             Service worker (settleit-v15: shell + bundle precache, SKIP_WAITING updates)
   manifest.json     PWA manifest (standalone, any + maskable icons, relative scope)
   icons/            Branded icons (192, 512, maskable-192, maskable-512, apple-touch-icon)
 test/               Jest tests mirroring src/ layout
@@ -142,7 +143,7 @@ This is **not** the globally optimal min-transactions algorithm (that's NP-hard)
 
 ### PWA / offline
 
-- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v14`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
+- Service worker at [public/sw.js](public/sw.js) — cache name versioned (`settleit-v15`). On install it precaches manifest/icons, fetches `./` to cache the shell and extract `/_next/static/` bundles for offline launch, and activates immediately only on first install; updates wait for a `SKIP_WAITING` message from the user. Bump the version when changing the shell to evict old caches.
 - [`ServiceWorkerRegistration`](src/components/ServiceWorkerRegistration.tsx) registers `${basePath}/sw.js` with `{ scope: `${basePath}/` }`, checks updates on `visibilitychange`, displays a dismissible update banner, and reloads once after an update takes control (never on first install).
 - [`OfflineBanner`](src/components/OfflineBanner.tsx) surfaces an offline status bar using [`useOnlineStatus`](src/hooks/useOnlineStatus.ts). [`InstallPrompt`](src/components/InstallPrompt.tsx) supports `beforeinstallprompt`, iOS Safari Add-to-Home-Screen guidance, standalone detection, and persisted dismissal (`settleit_install_dismissed`).
 
@@ -210,7 +211,7 @@ These are choices that may not be obvious from the code alone.
 - `npm run dev` — Next dev server on port 3000. Change the port with
   `npm run dev -- -p 4000` or `PORT=4000 npm run dev`.
 - `npm run build` — static export to `./out` (preview with `npx serve@latest out`; `npm start` does not work with `output: 'export'`)
-- `npm test` — Jest (currently 33 suites / 343 tests). Add `--coverage`
+- `npm test` — Jest (currently 34 suites / 362 tests). Add `--coverage`
   for a report, `--watch` while developing, or a name to scope a suite.
 - `npm run lint` — ESLint flat config
 
